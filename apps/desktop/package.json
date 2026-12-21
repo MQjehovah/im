@@ -1,0 +1,21 @@
+{
+  "name": "@im/desktop",
+  "version": "0.1.0",
+  "private": true,
+  "description": "IM Windows 桌面客户端（Electron 外壳，加载现有 web 构建）",
+  "type": "commonjs",
+  "main": "dist/main.js",
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "pnpm build && node --test test/*.test.mjs",
+    "dev": "pnpm build && electron .",
+    "package": "pnpm build && electron-builder --win"
+  },
+  "devDependencies": {
+    "@types/node": "^22.20.7",
+    "electron": "^45.5.0",
+    "electron-builder": "^26.18.0",
+    "typescript": "~5.9.3"
+  }
+}

@@ -1,0 +1,456 @@
+// Prisma 数据模型：用户与登录会话
+// 注意：任何字段都不做 trim / toLowerCase 之类的规范化，
+// 生产 LDAP 里存在 " P202504000042" 这种带前导空格的工号，规范化会让同一个人被拆成两条。
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id       String   @id @default(uuid())
+  ssoSub   String   @unique
+  name     String
+  dept     String   @default("")
+  status   String   @default("active") // active | inactive
+  /// human | bot：机器人也是一种 user，复用消息/成员/鉴权全部逻辑
+  type     String   @default("human")
+  isAdmin  Boolean  @default(false)
+  syncedAt DateTime @default(now())
+  createdAt DateTime @default(now())
+  sessions Session[]
+  bot      Bot?
+
+  @@index([dept])
+  @@index([name])
+}
+
+/// AI 机器人：userId 指向对应的 User 行（type='bot'），
+/// 这样拉群、@、消息落库、广播全部复用现有链路；enabled=false 表示软删，
+/// 不物理删是因为历史消息还要能显示发送者。
+model Bot {
+  id           String   @id @default(uuid())
+  userId       String   @unique
+  name         String
+  /// 内置模式的系统提示词；外部模式下不再使用，仅为历史数据保留
+  systemPrompt String
+  /// 历史模型名；IM 已不再调用模型，此字段仅为兼容旧数据保留
+  model        String
+  /// external | builtin。external 会把 mention 事件投递到 webhook，builtin 已下线
+  mode          String   @default("external")
+  /// external 模式下 agent 平台接收事件的 http(s) 地址；长度由管理接口限制为 500
+  webhookUrl    String?
+  /// 可选：配置后 webhook 请求带 X-IM-Signature（HMAC-SHA256）
+  webhookSecret String?
+  /// 该机器人回复时使用的入站应用（App Key 所属应用）；payload 里只给 id 与 keyPrefix
+  appId         String?
+  enabled      Boolean  @default(true)
+  createdAt    DateTime @default(now())
+  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([appId])
+}
+
+/// 流程入口应用：业务系统（OA/ERP/监控）凭 App Key 以机器人身份往会话里推消息。
+///
+/// 密钥只在创建/轮换时返回一次明文，库里只存 `sha256` 的 hex（keyHash）；
+/// `keyPrefix` 是明文前 12 字符，仅用于管理界面辨认，不构成可用凭证。
+/// `enabled=false` 表示软删：保留行以便审计追溯「哪个应用发过消息」。
+model App {
+  id         String    @id @default(uuid())
+  name       String
+  /// sha256(明文 key) 的 hex，唯一索引用于按 key 反查应用
+  keyHash    String    @unique
+  /// 明文前 12 字符（形如 `im_xxxxxxxx`），管理界面辨认用
+  keyPrefix  String
+  enabled    Boolean   @default(true)
+  /// 创建者 userId；不做外键，管理员离职后历史记录仍可追溯
+  createdBy  String
+  createdAt  DateTime  @default(now())
+  /// 最近一次成功鉴权的调用时间；NULL 表示从未使用
+  lastUsedAt DateTime?
+}
+
+model Session {
+  /// 存 sha256(token) 的 hex，不存明文：数据库被读走也不等于会话可用
+  token     String   @id
+  userId    String
+  expiresAt DateTime
+  createdAt DateTime @default(now())
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([expiresAt])
+}
+
+/// 会话：消息排序只认 seq，lastSeq 是该会话已分配的最大序号
+model Conversation {
+  id        String   @id @default(uuid())
+  type      String   @default("direct") // direct | group
+  /// 群聊名称；单聊为空串，展示名由前端按对方姓名生成
+  name      String   @default("")
+  ownerId   String?
+  /// 已分配的最大消息序号，0 表示还没有消息；只在发消息事务里自增
+  lastSeq   Int      @default(0)
+  /// 会话状态：active | inactive；群最后一人退出后标记 inactive（不物理删除，历史仍可追溯）
+  status    String   @default("active")
+  /// 单聊唯一键：两个 userId 排序后拼接；群聊为 NULL
+  directKey String?  @unique
+  /// 群公告：纯文本，最长 2000 字（长度在业务层校验）；NULL 表示没有公告
+  announcement String?
+  createdAt DateTime @default(now())
+
+  members  ConversationMember[]
+  messages Message[]
+
+  @@index([createdAt])
+}
+
+/// 群公告：独立于 Conversation.announcement 的完整历史。
+/// Conversation.announcement 始终等于「当前置顶的已发布公告正文」，供旧客户端展示。
+model GroupAnnouncement {
+  id             String   @id @default(uuid())
+  conversationId String
+  authorId       String
+  /// 公告正文，最长 2000 字（长度在业务层校验）
+  content        String
+  /// scheduled | published | canceled
+  status         String   @default("published")
+  /// 定时发布时间；立即发布时为空
+  publishAt      DateTime?
+  /// 实际发布时间；未发布时为空
+  publishedAt    DateTime?
+  /// 是否置顶；同一会话最多只有一条已发布公告为 true
+  pinned         Boolean  @default(true)
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+  reads          GroupAnnouncementRead[]
+
+  @@index([conversationId, createdAt])
+  @@index([status, publishAt])
+}
+
+/// 群公告已读回执：同一公告同一用户只有一条，删除公告时级联清理
+model GroupAnnouncementRead {
+  announcementId String
+  userId         String
+  readAt         DateTime @default(now())
+  announcement   GroupAnnouncement @relation(fields: [announcementId], references: [id], onDelete: Cascade)
+
+  @@id([announcementId, userId])
+}
+
+/// 会话成员；lastReadSeq 只能前进
+///
+/// 偏好（置顶 / 免打扰 / 标记未读）刻意放在这一行而不是 Conversation 上：
+/// 同群每个人的列表顺序与提醒方式都不同，写进会话表就会变成「A 置顶，B 也跟着置顶」。
+model ConversationMember {
+  conversationId String
+  userId         String
+  role           String @default("member") // member | owner
+  /// 入会话时的 lastSeq，供日后判断是否需要补历史
+  joinedSeq      Int    @default(0)
+  lastReadSeq    Int    @default(0)
+  /// 置顶时间；NULL = 未置顶。用时间而不是 bool，多个置顶才能按「后置顶的在上」排序
+  pinnedAt       DateTime?
+  /// 免打扰截止时间；NULL = 不静音。用极大值（now + 100 年）表示「永久」
+  mutedUntil     DateTime?
+  /// 手动「标记未读」的时间；NULL = 无标记。进会话或收到新消息后清空
+  markedAt       DateTime?
+  /// 个人隐藏会话时间；NULL = 未隐藏。只影响该成员的会话列表与搜索，不影响他人
+  hiddenAt       DateTime?
+  conversation   Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+
+  @@id([conversationId, userId])
+  @@index([userId])
+}
+
+/// 消息：seq 在会话内单调递增，由服务端在同一事务里分配，永不改变
+model Message {
+  id             String   @id @default(uuid())
+  conversationId String
+  seq            Int
+  senderId       String
+  /// 客户端生成的幂等键：同一发送者在同一会话里重复提交只落一条
+  clientMsgId    String
+  type           String   @default("text")
+  content        Json
+  createdAt      DateTime @default(now())
+  /// 最近一次编辑时间；为空表示未编辑过。编辑只改 content，seq、附件与收藏快照不受影响
+  editedAt       DateTime?
+  /// 撤回时间；为空表示正常消息。撤回不物理删除：seq、原文与审计信息都保留
+  revokedAt      DateTime?
+  conversation   Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  attachments    Attachment[]
+  reactions      MessageReaction[]
+
+  @@unique([conversationId, seq])
+  @@unique([conversationId, senderId, clientMsgId])
+  @@index([conversationId, createdAt])
+}
+
+/// 附件：对象 key 由服务端生成，客户端不可指定；
+/// messageId 为空表示刚上传、还没随消息发出（超时未绑定即视为孤儿，可清理）
+model Attachment {
+  id         String   @id @default(uuid())
+  messageId  String?
+  uploaderId String
+  kind       String // image | file | voice
+  /// 对象存储里的 key，服务端生成 <yyyy>/<mm>/<uuid>。
+  /// 不唯一：转发附件消息时复制一条新行（messageId/uploaderId 不同）共享同一个对象，
+  /// 这样原消息与转发副本各自走「附件行 → 消息 → 会话成员」的下载鉴权，互不影响。
+  objectKey  String
+  /// 原始文件名，原样保存；只用于展示与下载头，不参与拼路径
+  name       String
+  size       Int
+  mime       String
+  width      Int?
+  height     Int?
+  /// 语音时长（秒），非语音为空
+  duration   Int?
+  createdAt  DateTime @default(now())
+  /// 外键用 Restrict 而非 Cascade：删除消息前必须先删除附件对象（先 remove 再删行），
+  /// 否则对象存储里会留下无法定位的垃圾——附件行没了，对象 key 就再也没人知道。
+  message    Message? @relation(fields: [messageId], references: [id], onDelete: Restrict)
+
+  @@index([messageId])
+  @@index([uploaderId, messageId])
+  /// 孤儿清理要按 objectKey 查「还有没有别的行引用同一个对象」
+  @@index([objectKey])
+}
+
+/// 消息表情回应：同一用户对同一消息同一 emoji 唯一（重复添加/取消幂等）
+model MessageReaction {
+  id        String   @id @default(uuid())
+  messageId String
+  userId    String
+  emoji     String
+  createdAt DateTime @default(now())
+  message   Message  @relation(fields: [messageId], references: [id], onDelete: Cascade)
+
+  @@unique([messageId, userId, emoji])
+  @@index([messageId])
+}
+
+/// 消息收藏：存的是**快照**，不是引用。
+///
+/// 为什么不只存 messageId：收藏的意义是把「有价值的对话」留下来。
+/// 原消息被撤回、会话被解散、成员被移出之后，一条只存引用的收藏会跟着一起消失，
+/// 那正好把用户最想留的那句话弄丢了。所以正文与展示元数据在收藏时复制一份：
+/// text（截断 200 字）、type、senderName、conversationName、seq、messageCreatedAt。
+///
+/// messageId 只用于「按消息去重」与「点击跳回原消息」，不参与展示；
+/// 消息被物理删除后跳转会失败，但收藏内容照常可读——这就是快照与引用的区别。
+///
+/// 故意不对 messageId / conversationId 建外键：外键级联会在消息或会话被删时
+/// 连带删掉收藏，与「快照可独立存在」的语义冲突。
+model Favorite {
+  id               String   @id @default(uuid())
+  /// 收藏人
+  userId           String
+  /// 原消息 id：仅用于去重与跳转
+  messageId        String
+  /// 原消息所在会话 id：仅用于跳转（与按会话查收藏）
+  conversationId   String
+  /// 收藏备注，最多 200 字
+  note             String?
+  /// 正文快照（截断 200 字）
+  text             String   @default("")
+  /// 消息类型快照：text | image | file | voice | card
+  type             String   @default("text")
+  /// 发送者姓名快照
+  senderName       String   @default("")
+  /// 会话展示名快照（单聊存对方姓名，群聊存群名）
+  conversationName String   @default("")
+  /// 原消息在该会话里的 seq，跳转与排序用
+  seq              Int      @default(0)
+  /// 原消息的发送时间
+  messageCreatedAt DateTime @default(now())
+  /// 收藏时间：列表按它倒序
+  createdAt        DateTime @default(now())
+
+  /// 同一个人对同一条消息只保留一条收藏（重复收藏幂等）
+  @@unique([userId, messageId])
+  /// 列表排序（我的收藏，按收藏时间倒序）
+  @@index([userId, createdAt])
+  /// 按会话取「我收藏了哪几条」：消息气泡显示实心星
+  @@index([userId, conversationId])
+}
+
+/// 群待办：群成员都能创建，创建者或被指派人可以勾选完成。
+/// 与群文件一样属于「组织协同」，不是聊天消息：不进 Message 表，也不占 seq。
+model GroupTodo {
+  id             String    @id @default(uuid())
+  conversationId String
+  /// 创建者；只有创建者或群主/管理员能删除
+  creatorId      String
+  /// 待办文本，最长 500 字（长度在业务层校验）
+  text           String
+  /// 被指派人；NULL 表示不指定
+  assigneeId     String?
+  done           Boolean   @default(false)
+  /// 勾选完成的人：谁点的勾就是谁，用于「已完成」的追溯
+  doneBy         String?
+  doneAt         DateTime?
+  createdAt      DateTime  @default(now())
+
+  /// 群信息面板按会话列出：未完成优先、再按创建时间倒序
+  @@index([conversationId, done, createdAt])
+}
+
+/// 会话草稿：跨端续写用。每个人在每个会话里最多一条，空串视为没有草稿（直接删行）。
+/// 不存消息引用，也不占 seq：草稿只是输入框的“未发送内容”，发送成功后由调用方清掉。
+model Draft {
+  id             String   @id @default(uuid())
+  userId         String
+  conversationId String
+  /// 草稿正文，最长 4000 字（长度在业务层校验）
+  text           String   @default("")
+  /// 最后写入时间：多端冲突时以较新者为准
+  updatedAt      DateTime @updatedAt
+
+  /// 一个人在一个会话里只有一条草稿
+  @@unique([userId, conversationId])
+  /// 按会话清理/排查用
+  @@index([conversationId])
+}
+
+/// 用户通知偏好：每人一行，跨端同步。
+/// 故意不建外键：设置只是个人偏好，用户被清理后残留行也无害；
+/// 没有行时接口返回默认值，不提前写库。
+model UserNotificationSetting {
+  userId           String   @id
+  desktopEnabled   Boolean  @default(true)
+  soundEnabled     Boolean  @default(true)
+  mentionOnly      Boolean  @default(false)
+  previewEnabled   Boolean  @default(true)
+  dndEnabled       Boolean  @default(false)
+  /// 免打扰开始时间 HH:mm（本地时间），支持跨零点；start === end 视为不生效
+  dndStart         String   @default("22:00")
+  dndEnd           String   @default("08:00")
+  /// 免打扰窗口内是否允许 @ 穿透提醒
+  dndAllowMentions Boolean  @default(true)
+  updatedAt        DateTime @updatedAt
+}
+
+/// 用户在线状态与自定义状态：每人一行。
+/// 在线与否由 WebSocket 连接注册表判定，本表只持久化手动状态与自定义文字/表情；
+/// customExpiresAt 只作用于自定义文字/表情，过期后仅清空自定义字段，保留手动 status。
+model UserPresence {
+  userId          String    @id
+  /// online | busy | away | dnd（默认 online）
+  status          String    @default("online")
+  /// 自定义状态文字，最长 60 码点（长度在业务层校验）
+  customStatus    String?
+  /// 自定义状态表情，最长 16 码点
+  customEmoji     String?
+  /// 自定义状态过期时间；NULL 表示不过期
+  customExpiresAt DateTime?
+  updatedAt       DateTime  @updatedAt
+}
+
+/// 分片上传会话：普通文件（≤1GB）8MB 分片直传对象存储 S3 Multipart，完成后产出 Attachment
+model Upload {
+  id           String   @id @default(uuid())
+  uploaderId   String
+  kind         String   @default("file")
+  name         String
+  mime         String
+  size         Int
+  width        Int?
+  height       Int?
+  duration     Int?
+  objectKey    String
+  s3UploadId   String
+  partSize     Int
+  status       String   @default("pending") // pending | completed | aborted
+  attachmentId String?
+  createdAt    DateTime @default(now())
+  expiresAt    DateTime
+
+  @@index([uploaderId, status])
+  @@index([status, expiresAt])
+}
+
+/// 审计日志（设计文档 §6.4）：群成员变更、文件下载、管理员操作、登录/登出。
+/// 只记关键操作，普通消息收发不入表；detail 只放 id/数量/名称这类元数据，
+/// 绝不放消息正文——否则审计表就变成第二份聊天记录。
+/// 故意不对 actorId 建外键：用户被清理后，历史审计仍要可查。
+model AuditLog {
+  id         String   @id @default(uuid())
+  /// 操作者用户 id
+  actorId    String
+  /// 动作名：conversation.member_add / attachment.download / admin.sync / auth.login ...
+  action     String
+  /// 目标类型：conversation / attachment / user / directory
+  targetType String
+  /// 目标 id；无具体目标（例如目录同步）时为 NULL
+  targetId   String?
+  /// 元数据（jsonb）；只放 id、数量、名称，不放消息正文
+  detail     Json?
+  /// 请求来源 IP
+  ip         String
+  createdAt  DateTime @default(now())
+
+  /// 默认按时间倒序翻页
+  @@index([createdAt])
+  /// 查某个人的操作轨迹（管理端最常用）
+  @@index([actorId, createdAt])
+  /// 按动作统计/过滤
+  @@index([action, createdAt])
+}
+
+/// 通话/会议记录（音视频走 LiveKit，这里只存业务状态与记录）。
+///
+/// - kind='direct'：1 对 1 通话，绑定一个单聊会话，calleeId 是被叫；
+/// - kind='meeting'：群通话 / 独立会议，conversationId 可空（空表示凭会议链接加入）；
+/// - roomName 是 LiveKit 房间名（call-<id>），只由服务端生成，客户端不可指定。
+model Call {
+  id              String    @id @default(uuid())
+  /// RTC 提供方插件名（创建时写入，加入/控制按它解析提供方；缺省 livekit）
+  provider        String    @default("livekit")
+  /// direct | meeting
+  kind            String
+  /// voice | video
+  mode            String    @default("video")
+  /// ringing | active | ended | cancelled | rejected | missed
+  status          String    @default("ringing")
+  /// 1 对 1 通话所在单聊会话；会议可为空（独立会议）或绑定一个群聊/单聊
+  conversationId  String?
+  creatorId       String
+  /// 1 对 1 通话的被叫 userId；会议为空
+  calleeId        String?
+  title           String    @default("")
+  roomName        String    @unique
+  maxParticipants Int       @default(100)
+  createdAt       DateTime  @default(now())
+  acceptedAt      DateTime?
+  endedAt         DateTime?
+  /// 被叫查看未接来电的时间；NULL 表示尚未查看（历史数据在迁移中回填为已查看）
+  missedSeenAt    DateTime?
+  participants    CallParticipant[]
+
+  @@index([conversationId, createdAt])
+  @@index([calleeId, status])
+  @@index([creatorId, createdAt])
+}
+
+/// 通话/会议参与者：joinedAt/leftAt 记录加入与离开；
+/// 被主持人移出后 removed=true，会议结束前不能再加入。
+model CallParticipant {
+  callId   String
+  userId   String
+  /// host | member
+  role     String   @default("member")
+  joinedAt DateTime?
+  leftAt   DateTime?
+  removed  Boolean  @default(false)
+  call     Call     @relation(fields: [callId], references: [id], onDelete: Cascade)
+
+  @@id([callId, userId])
+  @@index([userId])
+}

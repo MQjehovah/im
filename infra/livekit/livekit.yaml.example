@@ -1,0 +1,31 @@
+# LiveKit 开源版（SFU）示例配置：复制为 livekit.yaml 后修改 keys / node_ip。
+# 生成密钥对：
+#   docker run --rm --entrypoint /livekit-server livekit/livekit-server:latest generate-keys
+# 启动（host 网络，媒体端口段需要直接绑定在宿主机上）：
+#   docker run -d --name livekit --restart unless-stopped --network host \
+#     -v /home/xzrobot/apps/livekit/livekit.yaml:/livekit.yaml:ro \
+#     livekit/livekit-server:latest --config /livekit.yaml
+
+port: 7880
+bind_addresses:
+  - ""
+rtc:
+  tcp_port: 7881
+  # 媒体 UDP 端口段：每个参会者占一个端口，100 人会议需要约 100 个，建议留足余量
+  port_range_start: 10000
+  port_range_end: 10100
+  # 先内网跑通：固定通告内网 IP。外网使用需要公网 IP 1:1 端口转发（或启用 TURN over TLS）
+  use_external_ip: false
+  node_ip: 192.168.31.45
+keys:
+  <api-key>: <api-secret>
+room:
+  auto_create: true
+  empty_timeout: 300
+  departure_timeout: 20
+  max_participants: 100
+  enable_remote_unmute: true
+turn:
+  enabled: false
+logging:
+  level: info

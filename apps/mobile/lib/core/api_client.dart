@@ -1,0 +1,472 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:http/http.dart' as http;
+import 'package:http_parser/http_parser.dart';
+import 'package:uuid/uuid.dart';
+
+import 'config.dart';
+import 'models.dart';
+
+class ApiException implements Exception {
+  final int statusCode;
+  final String message;
+
+  const ApiException(this.statusCode, this.message);
+
+  @override
+  String toString() => message;
+}
+
+class ApiClient {
+  final http.Client _client = http.Client();
+  final Uuid _uuid = const Uuid();
+
+  String? cookieToken;
+  void Function()? onUnauthorized;
+
+  Map<String, String> _headers({bool json = false}) {
+    final headers = <String, String>{
+      'Accept': 'application/json',
+    };
+    if (json) headers['Content-Type'] = 'application/json; charset=utf-8';
+    final token = cookieToken;
+    if (token != null && token.isNotEmpty) {
+      headers['Cookie'] = 'im_sid=$token';
+    }
+    return headers;
+  }
+
+  Uri _uri(String path, [Map<String, String?>? query]) {
+    final uri = Uri.parse(AppConfig.apiUrl(path));
+    if (query == null || query.isEmpty) return uri;
+    final cleaned = <String, String>{};
+    query.forEach((key, value) {
+      if (value != null && value.isNotEmpty) cleaned[key] = value;
+    });
+    if (cleaned.isEmpty) return uri;
+    return uri.replace(queryParameters: {...uri.queryParameters, ...cleaned});
+  }
+
+  dynamic _decodeBody(http.Response response) {
+    final text = utf8.decode(response.bodyBytes);
+    if (text.trim().isEmpty) return null;
+    try {
+      return jsonDecode(text);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  String _messageFrom(http.Response response, dynamic body) {
+    if (body is Map && body['error'] is String && (body['error'] as String).isNotEmpty) {
+      return body['error'] as String;
+    }
+    return '请求失败（${response.statusCode}）';
+  }
+
+  Future<dynamic> _request(
+    String method,
+    String path, {
+    Map<String, String?>? query,
+    Object? body,
+    bool expectJson = true,
+    Duration timeout = const Duration(seconds: 25),
+  }) async {
+    final uri = _uri(path, query);
+    http.Response response;
+    try {
+      final request = http.Request(method, uri);
+      request.headers.addAll(_headers(json: body != null));
+      if (body != null) request.body = jsonEncode(body);
+      final streamed = await _client.send(request).timeout(timeout);
+      response = await http.Response.fromStream(streamed);
+    } on TimeoutException {
+      throw const ApiException(0, '请求超时，请检查网络后重试');
+    } on SocketException {
+      throw const ApiException(0, '无法连接服务器，请检查网络');
+    } on http.ClientException catch (e) {
+      throw ApiException(0, '网络请求失败：${e.message}');
+    }
+
+    final decoded = _decodeBody(response);
+    if (response.statusCode < 200 || response.statusCode >= 300) {
+      if (response.statusCode == 401) onUnauthorized?.call();
+      throw ApiException(response.statusCode, _messageFrom(response, decoded));
+    }
+    if (!expectJson) return decoded;
+    if (decoded == null && response.statusCode != 204) {
+      throw const ApiException(500, '服务器返回了非 JSON 响应');
+    }
+    return decoded;
+  }
+
+  Future<Me> me() async {
+    final data = await _request('GET', '/api/auth/me');
+    if (data is! Map) throw const ApiException(500, '登录状态响应格式有误');
+    return Me.fromJson(Map<String, dynamic>.from(data));
+  }
+
+  Future<void> logout() async {
+    try {
+      await _request('POST', '/api/auth/logout', expectJson: false);
+    } finally {
+      cookieToken = null;
+    }
+  }
+
+  /// 用 SSO 的 id_token 换 IM 会话 Cookie（复用桌面端接口）。
+  Future<void> exchangeDesktopIdToken(String idToken) async {
+    final uri = Uri.parse(AppConfig.apiUrl('/api/auth/desktop-exchange'));
+    http.Response response;
+    try {
+      response = await _client
+          .post(
+            uri,
+            headers: {'Content-Type': 'application/json', 'Accept': 'application/json'},
+            body: jsonEncode({'idToken': idToken}),
+          )
+          .timeout(const Duration(seconds: 20));
+    } on TimeoutException {
+      throw const ApiException(0, '登录服务请求超时');
+    } on SocketException {
+      throw const ApiException(0, '无法连接 IM 服务器');
+    }
+    final body = _decodeBody(response);
+    if (response.statusCode < 200 || response.statusCode >= 300) {
+      throw ApiException(response.statusCode, _messageFrom(response, body));
+    }
+    final setCookie = response.headers['set-cookie'] ?? '';
+    final token = extractSessionToken(setCookie);
+    if (token == null) {
+      throw const ApiException(401, '登录凭证无效或已过期，请重试');
+    }
+    cookieToken = token;
+  }
+
+  Future<List<Conversation>> getConversations() async {
+    final data = await _request('GET', '/api/conversations');
+    if (data is! Map) return [];
+    final list = data['conversations'];
+    if (list is! List) return [];
+    return list
+        .whereType<Map>()
+        .map((e) => Conversation.fromJson(Map<String, dynamic>.from(e)))
+        .toList();
+  }
+
+  Future<List<Message>> getMessages(String conversationId, {int? beforeSeq, int limit = 30}) async {
+    final data = await _request(
+      'GET',
+      '/api/conversations/${Uri.encodeComponent(conversationId)}/messages',
+      query: {
+        'limit': '$limit',
+        if (beforeSeq != null) 'beforeSeq': '$beforeSeq',
+      },
+    );
+    if (data is! Map) return [];
+    final list = data['messages'];
+    if (list is! List) return [];
+    return list
+        .whereType<Map>()
+        .map((e) => Message.fromJson(Map<String, dynamic>.from(e)))
+        .toList();
+  }
+
+  Future<Message> sendTextMessage(String conversationId, String text) async {
+    final data = await _request(
+      'POST',
+      '/api/conversations/${Uri.encodeComponent(conversationId)}/messages',
+      body: {
+        'clientMsgId': _uuid.v4(),
+        'type': 'text',
+        'text': text,
+      },
+    );
+    if (data is Map && data['message'] is Map) {
+      return Message.fromJson(Map<String, dynamic>.from(data['message'] as Map));
+    }
+    throw const ApiException(500, '发送消息响应格式有误');
+  }
+
+  Future<Message> sendAttachmentMessage(
+    String conversationId, {
+    required String attachmentId,
+    required String type,
+  }) async {
+    final data = await _request(
+      'POST',
+      '/api/conversations/${Uri.encodeComponent(conversationId)}/messages',
+      body: {
+        'clientMsgId': _uuid.v4(),
+        'type': type,
+        'attachmentId': attachmentId,
+      },
+    );
+    if (data is Map && data['message'] is Map) {
+      return Message.fromJson(Map<String, dynamic>.from(data['message'] as Map));
+    }
+    throw const ApiException(500, '发送附件消息响应格式有误');
+  }
+
+  Future<String> uploadAttachment({
+    required File file,
+    required String kind,
+    String? fileName,
+  }) async {
+    final name = (fileName == null || fileName.trim().isEmpty)
+        ? file.path.split(RegExp(r'[/\\]')).last
+        : fileName;
+    final request = http.MultipartRequest('POST', _uri('/api/attachments'));
+    request.headers.addAll(_headers());
+    request.fields['kind'] = kind;
+    request.files.add(
+      await http.MultipartFile.fromPath(
+        'file',
+        file.path,
+        filename: name,
+        contentType: _mediaTypeFor(name, kind),
+      ),
+    );
+    http.Response response;
+    try {
+      final streamed = await _client.send(request).timeout(const Duration(seconds: 120));
+      response = await http.Response.fromStream(streamed);
+    } on TimeoutException {
+      throw const ApiException(0, '上传超时，请检查网络后重试');
+    } on SocketException {
+      throw const ApiException(0, '无法连接服务器');
+    }
+    final decoded = _decodeBody(response);
+    if (response.statusCode < 200 || response.statusCode >= 300) {
+      if (response.statusCode == 401) onUnauthorized?.call();
+      throw ApiException(response.statusCode, _messageFrom(response, decoded));
+    }
+    if (decoded is Map && decoded['attachmentId'] is String) {
+      return decoded['attachmentId'] as String;
+    }
+    throw const ApiException(500, '上传附件响应格式有误');
+  }
+
+  Future<int> markRead(String conversationId, int seq) async {
+    final data = await _request(
+      'POST',
+      '/api/conversations/${Uri.encodeComponent(conversationId)}/read',
+      body: {'seq': seq},
+    );
+    if (data is Map && data['lastReadSeq'] is num) {
+      return (data['lastReadSeq'] as num).toInt();
+    }
+    return seq;
+  }
+
+  Future<List<Contact>> getUsers({String query = '', int limit = 500}) async {
+    final data = await _request(
+      'GET',
+      '/api/users',
+      query: {'q': query, 'limit': '$limit'},
+    );
+    if (data is! Map) return [];
+    final list = data['users'];
+    if (list is! List) return [];
+    return list
+        .whereType<Map>()
+        .map((e) => Contact.fromJson(Map<String, dynamic>.from(e)))
+        .toList();
+  }
+
+  Future<String> openDirect(String userId) async {
+    final data = await _request(
+      'POST',
+      '/api/conversations/direct',
+      body: {'userId': userId},
+    );
+    if (data is Map && data['conversation'] is Map) {
+      final conv = data['conversation'] as Map;
+      if (conv['id'] is String) return conv['id'] as String;
+    }
+    throw const ApiException(500, '创建单聊响应格式有误');
+  }
+
+  // ------------------------------------------------------------------ //
+  //  音视频通话 / 会议
+  // ------------------------------------------------------------------ //
+
+  CallJoinResult _parseCallJoin(dynamic data) {
+    if (data is Map && data['call'] is Map && data['rtc'] is Map) {
+      return CallJoinResult(
+        call: CallInfo.fromJson(Map<String, dynamic>.from(data['call'] as Map)),
+        rtc: RtcInfo.fromJson(Map<String, dynamic>.from(data['rtc'] as Map)),
+      );
+    }
+    throw const ApiException(500, '通话响应格式有误');
+  }
+
+  /// 在单聊里发起 1 对 1 语音/视频通话
+  Future<CallJoinResult> startDirectCall({required String conversationId, required String mode}) async {
+    final data = await _request(
+      'POST',
+      '/api/calls/direct',
+      body: {'conversationId': conversationId, 'mode': mode},
+    );
+    return _parseCallJoin(data);
+  }
+
+  /// 被叫接听来电
+  Future<CallJoinResult> acceptCall(String callId) async {
+    final data = await _request('POST', '/api/calls/${Uri.encodeComponent(callId)}/accept');
+    return _parseCallJoin(data);
+  }
+
+  Future<void> rejectCall(String callId) async {
+    await _request('POST', '/api/calls/${Uri.encodeComponent(callId)}/reject');
+  }
+
+  Future<void> cancelCall(String callId) async {
+    await _request('POST', '/api/calls/${Uri.encodeComponent(callId)}/cancel');
+  }
+
+  Future<void> leaveCall(String callId) async {
+    await _request('POST', '/api/calls/${Uri.encodeComponent(callId)}/leave');
+  }
+
+  Future<void> endCall(String callId) async {
+    await _request('POST', '/api/calls/${Uri.encodeComponent(callId)}/end');
+  }
+
+  /// 创建会议（可绑定群聊发邀请卡片），返回会议记录与分享链接
+  Future<MeetingCreateResult> createMeeting({String? title, String? conversationId}) async {
+    final data = await _request(
+      'POST',
+      '/api/calls/meeting',
+      body: {
+        'title': ?title,
+        'conversationId': ?conversationId,
+      },
+    );
+    if (data is Map && data['call'] is Map) {
+      return MeetingCreateResult(
+        call: CallInfo.fromJson(Map<String, dynamic>.from(data['call'] as Map)),
+        joinUrl: data['joinUrl'] is String ? data['joinUrl'] as String : '',
+      );
+    }
+    throw const ApiException(500, '创建会议响应格式有误');
+  }
+
+  /// 加入会议（返回进房凭证）
+  Future<CallJoinResult> joinCall(String callId) async {
+    final data = await _request('POST', '/api/calls/${Uri.encodeComponent(callId)}/join');
+    return _parseCallJoin(data);
+  }
+
+  /// 60 秒内的未接来电（刷新/重连后补拉）
+  Future<List<CallInfo>> incomingCalls() async {
+    final data = await _request('GET', '/api/calls/incoming');
+    if (data is! Map) return [];
+    final list = data['calls'];
+    if (list is! List) return [];
+    final out = <CallInfo>[];
+    for (final item in list) {
+      if (item is Map) {
+        try {
+          out.add(CallInfo.fromJson(Map<String, dynamic>.from(item)));
+        } catch (_) {
+          // 跳过结构异常的行
+        }
+      }
+    }
+    return out;
+  }
+
+  Future<void> muteParticipant(String callId, String userId, {String kind = 'all'}) async {
+    await _request(
+      'POST',
+      '/api/calls/${Uri.encodeComponent(callId)}/participants/${Uri.encodeComponent(userId)}/mute',
+      body: {'kind': kind},
+    );
+  }
+
+  Future<void> muteAll(String callId, {String kind = 'audio'}) async {
+    await _request(
+      'POST',
+      '/api/calls/${Uri.encodeComponent(callId)}/mute-all',
+      body: {'kind': kind},
+    );
+  }
+
+  Future<void> removeParticipant(String callId, String userId) async {
+    await _request(
+      'POST',
+      '/api/calls/${Uri.encodeComponent(callId)}/participants/${Uri.encodeComponent(userId)}/remove',
+    );
+  }
+
+  Map<String, String> attachmentHeaders() {
+    final token = cookieToken;
+    if (token == null || token.isEmpty) return const {};
+    return {'Cookie': 'im_sid=$token'};
+  }
+
+  void close() {
+    _client.close();
+  }
+}
+
+String? extractSessionToken(String setCookieHeader) {
+  if (setCookieHeader.isEmpty) return null;
+  final match = RegExp(r'(?:^|[;,]\s*)im_sid=([^;,\s]+)').firstMatch(setCookieHeader);
+  return match?.group(1);
+}
+
+MediaType _mediaTypeFor(String fileName, String kind) {
+  final lower = fileName.toLowerCase();
+  final ext = lower.contains('.') ? lower.substring(lower.lastIndexOf('.') + 1) : '';
+  if (kind == 'image') {
+    switch (ext) {
+      case 'png':
+        return MediaType('image', 'png');
+      case 'gif':
+        return MediaType('image', 'gif');
+      case 'webp':
+        return MediaType('image', 'webp');
+      case 'heic':
+        return MediaType('image', 'heic');
+      default:
+        return MediaType('image', 'jpeg');
+    }
+  }
+  switch (ext) {
+    case 'pdf':
+      return MediaType('application', 'pdf');
+    case 'txt':
+    case 'md':
+    case 'log':
+      return MediaType('text', 'plain', {'charset': 'utf-8'});
+    case 'json':
+      return MediaType('application', 'json');
+    case 'zip':
+      return MediaType('application', 'zip');
+    case 'doc':
+      return MediaType('application', 'msword');
+    case 'docx':
+      return MediaType('application', 'vnd.openxmlformats-officedocument.wordprocessingml.document');
+    case 'xls':
+      return MediaType('application', 'vnd.ms-excel');
+    case 'xlsx':
+      return MediaType('application', 'vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+    case 'png':
+      return MediaType('image', 'png');
+    case 'jpg':
+    case 'jpeg':
+      return MediaType('image', 'jpeg');
+    case 'gif':
+      return MediaType('image', 'gif');
+    case 'mp4':
+      return MediaType('video', 'mp4');
+    case 'mp3':
+      return MediaType('audio', 'mpeg');
+    default:
+      return MediaType('application', 'octet-stream');
+  }
+}

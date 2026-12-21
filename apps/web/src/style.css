@@ -1,0 +1,547 @@
+@import "tailwindcss";
+
+/* ==========================================================================
+   设计令牌
+   - 中性冷灰一套，强调色只有一个（accent），语义色仅用于错误/警告/成功
+   - 字号 5 档：12 / 13 / 14 / 16 / 20
+   - 字重 3 档：400 / 500 / 600
+   - 圆角 3 档：6 / 8 / 999
+   - 全局不使用 box-shadow：层级靠边框与背景色差
+   ========================================================================== */
+:root {
+  /* 中性色：带海蓝倾向的冷灰，与主题蓝保持同一色温 */
+  --im-gray-0: #ffffff;
+  --im-gray-25: #f9fbff;
+  --im-gray-50: #f4f7fd;
+  --im-gray-75: #eef3fb;
+  --im-gray-100: #e7eef9;
+  --im-gray-150: #dce5f3;
+  --im-gray-200: #cfdbea;
+  --im-gray-300: #b4c3da;
+  --im-gray-400: #8a9ab7;
+  --im-gray-500: #6c7c99;
+  --im-gray-600: #52627f;
+  --im-gray-700: #394863;
+  --im-gray-800: #20304d;
+  --im-gray-900: #101c34;
+
+  /* 主题色：克制的企业靛蓝，单强调色，不使用渐变 */
+  --im-accent: #2563eb;
+  --im-accent-hover: #1d4ed8;
+  --im-accent-active: #1e40af;
+  --im-accent-soft: #eff6ff;
+  --im-accent-soft-hover: #dbeafe;
+  --im-accent-border: #bfdbfe;
+  --im-accent-gradient: #2563eb;
+  --im-brand-gradient: #2563eb;
+  --im-ink: #0f172a;
+  --im-ink-2: #1e293b;
+  --im-ink-3: #334155;
+  --im-accent-glow: rgba(37, 99, 235, 0.2);
+
+  /* 语义色（只用于状态，不做第二个品牌色） */
+  --im-danger: #dc2626;
+  --im-danger-soft: #fef2f2;
+  --im-danger-border: #fecaca;
+  --im-warning: #d97706;
+  --im-warning-soft: #fffbeb;
+  --im-warning-border: #fde68a;
+  --im-success: #059669;
+  --im-success-soft: #ecfdf5;
+  --im-success-border: #a7f3d0;
+
+  /* 语义映射 */
+  --im-bg-app: #f8fafc;
+  --im-bg-surface: var(--im-gray-0);
+  --im-bg-subtle: var(--im-gray-50);
+  --im-bg-rail: var(--im-ink);
+  --im-bg-hover: var(--im-gray-75);
+  --im-bg-selected: var(--im-accent-soft);
+  --im-bg-bubble-in: var(--im-gray-0);
+  --im-bg-bubble-out: #eff6ff;
+  --im-bg-avatar: var(--im-gray-75);
+  --im-border: #e2e8f0;
+  --im-border-weak: #eef2f7;
+  --im-text: #1e293b;
+  --im-text-secondary: #475569;
+  --im-text-tertiary: #5b6b82;
+  --im-text-quaternary: #64748b;
+  --im-text-inverse: #ffffff;
+
+  /* 层次：只保留很轻的投影，层级靠边框与留白 */
+  --im-shadow-xs: 0 1px 2px rgba(15, 23, 42, 0.04);
+  --im-shadow-sm: 0 1px 3px rgba(15, 23, 42, 0.06), 0 1px 2px rgba(15, 23, 42, 0.04);
+  --im-shadow-md: 0 8px 20px -8px rgba(15, 23, 42, 0.12), 0 2px 6px rgba(15, 23, 42, 0.04);
+  --im-shadow-lg: 0 16px 40px -16px rgba(15, 23, 42, 0.18);
+  --im-shadow-accent: 0 4px 12px -4px rgba(37, 99, 235, 0.3);
+  --im-shadow-bubble: 0 1px 2px rgba(15, 23, 42, 0.05);
+
+  /* 不使用装饰性背景光 */
+  --im-mesh-warm: none;
+  --im-mesh-cool: none;
+  --im-mesh-bg: none;
+
+  /* 字体 */
+  --im-font-sans: "Plus Jakarta Sans", "HarmonyOS Sans SC", "MiSans", "PingFang SC",
+    "Source Han Sans SC", "Noto Sans SC", "Microsoft YaHei", "Segoe UI", system-ui, sans-serif;
+  --im-font-12: 12px;
+  --im-font-13: 13px;
+  --im-font-14: 14px;
+  --im-font-16: 16px;
+  --im-font-18: 18px;
+  --im-font-20: 20px;
+  --im-font-24: 24px;
+  --im-leading-12: 18px;
+  --im-leading-13: 20px;
+  --im-leading-14: 22px;
+  --im-leading-16: 24px;
+  --im-leading-20: 28px;
+  --im-weight-regular: 400;
+  --im-weight-medium: 500;
+  --im-weight-semibold: 600;
+  --im-weight-bold: 700;
+
+  /* 圆角：保持克制的中等圆角 */
+  --im-radius-sm: 8px;
+  --im-radius-md: 12px;
+  --im-radius-lg: 16px;
+  --im-radius-full: 999px;
+
+  /* 间距 */
+  --im-space-1: 4px;
+  --im-space-2: 6px;
+  --im-space-3: 8px;
+  --im-space-4: 10px;
+  --im-space-5: 12px;
+  --im-space-6: 16px;
+  --im-space-7: 20px;
+  --im-space-8: 24px;
+  --im-space-9: 32px;
+
+  /* 布局 */
+  --im-rail-width: 64px;
+  --im-list-width: 304px;
+  --im-row-height: 70px;
+  --im-contact-row-height: 58px;
+  --im-header-height: 56px;
+
+  /* 层级 */
+  --im-z-rail: 10;
+  --im-z-header: 20;
+  --im-z-menu: 40;
+  --im-z-overlay: 50;
+  --im-z-dialog: 51;
+
+  /* 浮层与深色底上的半透明 */
+  --im-overlay: rgba(10, 23, 48, 0.48);
+  --im-overlay-strong: rgba(6, 15, 33, 0.82);
+  --im-overlay-chip: rgba(6, 15, 33, 0.64);
+  --im-on-dark-line: rgba(255, 255, 255, 0.18);
+  --im-on-dark-text: rgba(255, 255, 255, 0.72);
+  --im-on-dark-wash: rgba(255, 255, 255, 0.09);
+  --im-wash-strong: rgba(255, 255, 255, 0.55);
+
+  /* 动效 */
+  --im-duration: 180ms;
+  --im-ease: cubic-bezier(0.2, 0.8, 0.3, 1);
+}
+
+/* ==========================================================================
+   Element Plus 主题覆盖（只改变量，不替换组件）
+   ========================================================================== */
+:root {
+  --el-color-primary: var(--im-accent);
+  --el-color-primary-light-3: #60a5fa;
+  --el-color-primary-light-5: #93c5fd;
+  --el-color-primary-light-7: #bfdbfe;
+  --el-color-primary-light-8: #dbeafe;
+  --el-color-primary-light-9: var(--im-accent-soft);
+  --el-color-primary-dark-2: var(--im-accent-hover);
+  --el-color-danger: var(--im-danger);
+  --el-color-error: var(--im-danger);
+  --el-color-warning: var(--im-warning);
+  --el-color-success: var(--im-success);
+
+  --el-font-family: var(--im-font-sans);
+  --el-font-size-base: var(--im-font-14);
+  --el-font-size-small: var(--im-font-13);
+  --el-font-size-extra-small: var(--im-font-12);
+
+  --el-border-radius-base: var(--im-radius-sm);
+  --el-border-radius-small: var(--im-radius-sm);
+  --el-border-radius-round: var(--im-radius-full);
+
+  --el-text-color-primary: var(--im-text);
+  --el-text-color-regular: var(--im-text-secondary);
+  --el-text-color-secondary: var(--im-text-tertiary);
+  --el-text-color-placeholder: #94a3b8;
+
+  --el-border-color: var(--im-border);
+  --el-border-color-light: var(--im-border-weak);
+  --el-border-color-lighter: var(--im-border-weak);
+  --el-border-color-extra-light: var(--im-gray-100);
+  --el-fill-color: var(--im-gray-100);
+  --el-fill-color-light: var(--im-bg-subtle);
+  --el-fill-color-lighter: var(--im-gray-50);
+  --el-fill-color-blank: var(--im-bg-surface);
+  --el-bg-color: var(--im-bg-surface);
+  --el-bg-color-overlay: var(--im-bg-surface);
+  --el-mask-color: var(--im-overlay);
+
+  --el-box-shadow: var(--im-shadow-md);
+  --el-box-shadow-light: var(--im-shadow-sm);
+  --el-box-shadow-lighter: var(--im-shadow-xs);
+  --el-box-shadow-dark: var(--im-shadow-lg);
+}
+
+/* ==========================================================================
+   基础排版与滚动
+   ========================================================================== */
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#app {
+  /* 移动端用动态视口高度：地址栏收起/键盘弹起时不会多出一截空白 */
+  height: 100%;
+  height: 100dvh;
+}
+
+body {
+  margin: 0;
+  font-family: var(--im-font-sans);
+  font-size: var(--im-font-14);
+  line-height: var(--im-leading-14);
+  font-weight: var(--im-weight-regular);
+  background-color: var(--im-bg-app);
+  background-image: var(--im-mesh-bg);
+  color: var(--im-text);
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+  /* 手机上避免整页横向回弹 / 误触发浏览器前进后退手势 */
+  overscroll-behavior: none;
+}
+
+h1,
+h2,
+h3,
+p,
+ul,
+ol,
+dl,
+dd {
+  margin: 0;
+}
+
+ul,
+ol {
+  padding: 0;
+  list-style: none;
+}
+
+button {
+  font: inherit;
+  color: inherit;
+  border: 0;
+  background: none;
+  cursor: pointer;
+}
+
+a {
+  color: var(--im-accent);
+  text-decoration: none;
+}
+
+::selection {
+  background: var(--im-accent-soft-hover);
+  color: var(--im-text);
+}
+
+:where(button, a, input, textarea, select, [tabindex]):focus-visible {
+  outline: 2px solid var(--im-accent);
+  outline-offset: 2px;
+}
+
+* {
+  scrollbar-width: thin;
+  scrollbar-color: var(--im-gray-300) transparent;
+}
+
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+::-webkit-scrollbar-thumb {
+  background-color: var(--im-gray-300);
+  border: 2px solid transparent;
+  border-radius: var(--im-radius-full);
+  background-clip: content-box;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background-color: var(--im-gray-400);
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+/* ==========================================================================
+   通用工具
+   ========================================================================== */
+.im-scroll {
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  overscroll-behavior-x: none;
+}
+
+.im-num {
+  font-variant-numeric: tabular-nums;
+  font-feature-settings: "tnum";
+}
+
+.im-truncate {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.im-break {
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+
+.im-icon-btn {
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  flex: none;
+  border-radius: 8px;
+  color: var(--im-text-tertiary);
+  background: transparent;
+  transition:
+    background-color var(--im-duration) var(--im-ease),
+    color var(--im-duration) var(--im-ease);
+}
+
+.im-icon-btn:hover {
+  background: var(--im-bg-hover);
+  color: var(--im-text);
+}
+
+.im-icon-btn:active {
+  background: var(--im-gray-100);
+}
+
+.im-icon-btn[aria-disabled="true"],
+.im-icon-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.im-icon-btn[aria-disabled="true"]:hover,
+.im-icon-btn:disabled:hover {
+  background: transparent;
+  color: var(--im-text-tertiary);
+}
+
+/* 触屏（手机/平板）：所有图标按钮至少 44×44，便于手指点中 */
+@media (pointer: coarse) {
+  .im-icon-btn {
+    width: 44px;
+    height: 44px;
+  }
+}
+
+.im-skel {
+  display: block;
+  border-radius: var(--im-radius-sm);
+  background: linear-gradient(
+    90deg,
+    var(--im-gray-100) 25%,
+    var(--im-gray-75) 37%,
+    var(--im-gray-100) 63%
+  );
+  background-size: 400% 100%;
+  animation: im-skel 1.4s ease infinite;
+}
+
+@keyframes im-skel {
+  0% {
+    background-position: 100% 50%;
+  }
+  100% {
+    background-position: 0 50%;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .im-skel {
+    animation: none;
+  }
+}
+
+/* ==========================================================================
+   Element Plus 细节：按钮 / 输入框 / 弹窗
+   ========================================================================== */
+.el-button {
+  border-radius: var(--im-radius-sm);
+  font-weight: var(--im-weight-medium);
+  transition:
+    background-color var(--im-duration) var(--im-ease),
+    border-color var(--im-duration) var(--im-ease),
+    color var(--im-duration) var(--im-ease),
+    opacity var(--im-duration) var(--im-ease);
+}
+
+.el-button:active {
+  transform: translateY(1px);
+}
+
+.el-button {
+  border-radius: 8px;
+}
+
+.el-button--primary {
+  --el-button-bg-color: var(--im-accent);
+  --el-button-border-color: var(--im-accent);
+  --el-button-hover-bg-color: var(--im-accent-hover);
+  --el-button-hover-border-color: var(--im-accent-hover);
+  --el-button-active-bg-color: var(--im-accent-active);
+  --el-button-active-border-color: var(--im-accent-active);
+  --el-button-text-color: var(--im-text-inverse);
+}
+
+.el-button--primary:hover {
+  background-color: var(--im-accent-hover);
+  border-color: var(--im-accent-hover);
+}
+
+.el-button--primary:active {
+  background-color: var(--im-accent-active);
+  border-color: var(--im-accent-active);
+}
+
+/* 禁用态只降透明度，不变成浅灰块 */
+.el-button--primary.is-disabled,
+.el-button--primary.is-disabled:hover,
+.el-button--primary.is-disabled:active,
+.el-button--primary.is-disabled:focus {
+  background-color: var(--im-accent);
+  border-color: var(--im-accent);
+  color: var(--im-text-inverse);
+  opacity: 0.4;
+}
+
+.el-button--default {
+  --el-button-bg-color: var(--im-bg-surface);
+  --el-button-border-color: var(--im-border);
+  --el-button-hover-bg-color: var(--im-bg-subtle);
+  --el-button-hover-border-color: var(--im-gray-300);
+  --el-button-text-color: var(--im-text-secondary);
+}
+
+.el-button.is-text {
+  padding-left: 6px;
+  padding-right: 6px;
+}
+
+.el-input__wrapper,
+.el-textarea__inner {
+  border-radius: var(--im-radius-sm);
+  background-color: var(--im-bg-subtle);
+  box-shadow: 0 0 0 1px var(--im-border) inset;
+  transition:
+    box-shadow var(--im-duration) var(--im-ease),
+    background-color var(--im-duration) var(--im-ease);
+}
+
+.el-input__wrapper:hover,
+.el-textarea__inner:hover {
+  box-shadow: 0 0 0 1px var(--im-gray-300) inset;
+}
+
+.el-input__wrapper.is-focus,
+.el-input__wrapper:focus-within,
+.el-textarea__inner:focus {
+  background-color: var(--im-bg-surface);
+  box-shadow: 0 0 0 1px var(--im-accent) inset;
+}
+
+.el-input__inner,
+.el-textarea__inner {
+  color: var(--im-text);
+}
+
+.el-input__inner::placeholder,
+.el-textarea__inner::placeholder {
+  color: var(--im-text-quaternary);
+}
+
+.el-overlay {
+  background-color: var(--im-overlay);
+}
+
+.el-message-box {
+  border: 1px solid var(--im-border);
+  border-radius: var(--im-radius-md);
+  background: var(--im-bg-surface);
+  box-shadow: var(--im-shadow-md);
+}
+
+.el-dialog {
+  border-radius: var(--im-radius-md);
+  background: var(--im-bg-surface);
+  box-shadow: var(--im-shadow-md);
+}
+
+.el-popper,
+.el-select-dropdown,
+.el-dropdown__popper {
+  border-radius: 10px;
+  box-shadow: var(--im-shadow-md);
+}
+
+.el-message {
+  border-radius: 10px;
+  box-shadow: var(--im-shadow-sm);
+}
+
+/* 移动端输入框 >= 16px，避免 iOS Safari 聚焦时自动放大页面 */
+@media (max-width: 767px) {
+  .el-input__inner,
+  .el-textarea__inner {
+    font-size: 16px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+/* 自定义浮层（群信息、转发、会议）统一圆角、描边与轻投影 */
+.dialog__panel.dialog__panel,
+.fwd__panel.fwd__panel,
+.meeting-dialog__panel.meeting-dialog__panel {
+  border-color: var(--im-border);
+  border-radius: var(--im-radius-md);
+  box-shadow: var(--im-shadow-md);
+}
+
+.el-message-box__title {
+  font-size: var(--im-font-16);
+  font-weight: var(--im-weight-semibold);
+}

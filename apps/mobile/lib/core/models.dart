@@ -1,0 +1,418 @@
+import 'package:intl/intl.dart';
+
+String _str(dynamic v, [String fallback = '']) => v is String ? v : fallback;
+int _int(dynamic v, [int fallback = 0]) => v is int ? v : (v is num ? v.toInt() : fallback);
+bool _bool(dynamic v, [bool fallback = false]) => v is bool ? v : fallback;
+
+DateTime? parseTime(dynamic v) {
+  if (v is! String || v.isEmpty) return null;
+  return DateTime.tryParse(v)?.toLocal();
+}
+
+class Me {
+  final String id;
+  final String ssoSub;
+  final String name;
+  final String dept;
+  final String status;
+  final bool isAdmin;
+
+  const Me({
+    required this.id,
+    required this.ssoSub,
+    required this.name,
+    required this.dept,
+    required this.status,
+    required this.isAdmin,
+  });
+
+  factory Me.fromJson(Map<String, dynamic> json) => Me(
+        id: _str(json['id']),
+        ssoSub: _str(json['ssoSub']),
+        name: _str(json['name']),
+        dept: _str(json['dept']),
+        status: _str(json['status']),
+        isAdmin: _bool(json['isAdmin']),
+      );
+}
+
+class Contact {
+  final String id;
+  final String ssoSub;
+  final String name;
+  final String dept;
+  final String type;
+  final bool isAdmin;
+
+  const Contact({
+    required this.id,
+    required this.ssoSub,
+    required this.name,
+    required this.dept,
+    required this.type,
+    required this.isAdmin,
+  });
+
+  factory Contact.fromJson(Map<String, dynamic> json) => Contact(
+        id: _str(json['id']),
+        ssoSub: _str(json['ssoSub']),
+        name: _str(json['name']),
+        dept: _str(json['dept']),
+        type: _str(json['type'], 'human'),
+        isAdmin: _bool(json['isAdmin']),
+      );
+}
+
+class Attachment {
+  final String id;
+  final String kind;
+  final String name;
+  final int size;
+  final String mime;
+  final int? width;
+  final int? height;
+  final int? duration;
+
+  const Attachment({
+    required this.id,
+    required this.kind,
+    required this.name,
+    required this.size,
+    required this.mime,
+    this.width,
+    this.height,
+    this.duration,
+  });
+
+  factory Attachment.fromJson(Map<String, dynamic> json) => Attachment(
+        id: _str(json['id']),
+        kind: _str(json['kind'], 'file'),
+        name: _str(json['name']),
+        size: _int(json['size']),
+        mime: _str(json['mime']),
+        width: json['width'] is num ? (json['width'] as num).toInt() : null,
+        height: json['height'] is num ? (json['height'] as num).toInt() : null,
+        duration: json['duration'] is num ? (json['duration'] as num).toInt() : null,
+      );
+}
+
+class Message {
+  final String id;
+  final String conversationId;
+  final int seq;
+  final String senderId;
+  final String senderName;
+  final String type;
+  final String text;
+  final Map<String, dynamic>? card;
+  final Attachment? attachment;
+  final DateTime? createdAt;
+  final bool revoked;
+
+  const Message({
+    required this.id,
+    required this.conversationId,
+    required this.seq,
+    required this.senderId,
+    required this.senderName,
+    required this.type,
+    required this.text,
+    this.card,
+    this.attachment,
+    this.createdAt,
+    this.revoked = false,
+  });
+
+  bool get isSystem => type == 'system';
+
+  String get preview {
+    if (revoked) return '[已撤回]';
+    if (isSystem) return text;
+    switch (type) {
+      case 'image':
+        return '[图片]';
+      case 'voice':
+        return '[语音]';
+      case 'file':
+        return '[文件]';
+      case 'card':
+        return card?['title'] is String ? '[卡片] ${card!['title']}' : '[卡片]';
+    }
+    final trimmed = text.trim();
+    return trimmed.isEmpty ? '[空消息]' : trimmed;
+  }
+
+  factory Message.fromJson(Map<String, dynamic> json) {
+    final content = json['content'] is Map
+        ? Map<String, dynamic>.from(json['content'] as Map)
+        : <String, dynamic>{};
+    final sender = json['sender'] is Map
+        ? Map<String, dynamic>.from(json['sender'] as Map)
+        : <String, dynamic>{};
+    final attachmentRaw = json['attachment'];
+    return Message(
+      id: _str(json['id']),
+      conversationId: _str(json['conversationId']),
+      seq: _int(json['seq']),
+      senderId: _str(json['senderId']),
+      senderName: _str(sender['name']),
+      type: _str(json['type'], 'text'),
+      text: _str(content['text']),
+      card: content['card'] is Map ? Map<String, dynamic>.from(content['card'] as Map) : null,
+      attachment: attachmentRaw is Map
+          ? Attachment.fromJson(Map<String, dynamic>.from(attachmentRaw))
+          : null,
+      createdAt: parseTime(json['createdAt']),
+      revoked: json['revokedAt'] != null,
+    );
+  }
+}
+
+class ConversationPeer {
+  final String id;
+  final String name;
+  final String dept;
+
+  const ConversationPeer({required this.id, required this.name, required this.dept});
+
+  factory ConversationPeer.fromJson(Map<String, dynamic> json) => ConversationPeer(
+        id: _str(json['id']),
+        name: _str(json['name']),
+        dept: _str(json['dept']),
+      );
+}
+
+class LastMessageSummary {
+  final int seq;
+  final String text;
+  final String senderId;
+  final String type;
+  final DateTime? createdAt;
+
+  const LastMessageSummary({
+    required this.seq,
+    required this.text,
+    required this.senderId,
+    required this.type,
+    required this.createdAt,
+  });
+
+  factory LastMessageSummary.fromJson(Map<String, dynamic> json) => LastMessageSummary(
+        seq: _int(json['seq']),
+        text: _str(json['text']),
+        senderId: _str(json['senderId']),
+        type: _str(json['type'], 'text'),
+        createdAt: parseTime(json['createdAt']),
+      );
+}
+
+class Conversation {
+  final String id;
+  final String type;
+  final String name;
+  int lastSeq;
+  int lastReadSeq;
+  int unread;
+  bool hasMention;
+  final bool pinned;
+  final bool muted;
+  DateTime? lastActivity;
+  final ConversationPeer? peer;
+  LastMessageSummary? lastMessage;
+  final String? announcement;
+  int? peerLastReadSeq;
+
+  Conversation({
+    required this.id,
+    required this.type,
+    required this.name,
+    required this.lastSeq,
+    required this.lastReadSeq,
+    required this.unread,
+    required this.hasMention,
+    required this.pinned,
+    required this.muted,
+    required this.lastActivity,
+    this.peer,
+    this.lastMessage,
+    this.announcement,
+    this.peerLastReadSeq,
+  });
+
+  bool get isGroup => type == 'group';
+
+  String get displayName {
+    if (isGroup) {
+      final trimmed = name.trim();
+      return trimmed.isEmpty ? '群聊' : trimmed;
+    }
+    final peerName = peer?.name.trim() ?? '';
+    if (peerName.isNotEmpty) return peerName;
+    final n = name.trim();
+    return n.isEmpty ? '私聊' : n;
+  }
+
+  String get subtitle => lastMessage?.text ?? '暂无消息';
+
+  factory Conversation.fromJson(Map<String, dynamic> json) {
+    final peerRaw = json['peer'];
+    final lastRaw = json['lastMessage'];
+    return Conversation(
+      id: _str(json['id']),
+      type: _str(json['type'], 'direct'),
+      name: _str(json['name']),
+      lastSeq: _int(json['lastSeq']),
+      lastReadSeq: _int(json['lastReadSeq']),
+      unread: _int(json['unread']),
+      hasMention: _bool(json['hasMention']),
+      pinned: _bool(json['pinned']),
+      muted: _bool(json['muted']),
+      lastActivity: parseTime(json['lastActivity']),
+      peer: peerRaw is Map
+          ? ConversationPeer.fromJson(Map<String, dynamic>.from(peerRaw))
+          : null,
+      lastMessage: lastRaw is Map
+          ? LastMessageSummary.fromJson(Map<String, dynamic>.from(lastRaw))
+          : null,
+      announcement: json['announcement'] is String ? json['announcement'] as String : null,
+      peerLastReadSeq:
+          json['peerLastReadSeq'] is num ? (json['peerLastReadSeq'] as num).toInt() : null,
+    );
+  }
+}
+
+class DepartmentSummary {
+  final String dept;
+  final int count;
+
+  const DepartmentSummary({required this.dept, required this.count});
+
+  factory DepartmentSummary.fromJson(Map<String, dynamic> json) => DepartmentSummary(
+        dept: _str(json['dept'], '未分配部门'),
+        count: _int(json['count']),
+      );
+}
+
+String formatMessageTime(DateTime? time) {
+  if (time == null) return '';
+  final now = DateTime.now();
+  final sameDay = now.year == time.year && now.month == time.month && now.day == time.day;
+  if (sameDay) return DateFormat('HH:mm').format(time);
+  if (now.year == time.year) return DateFormat('MM-dd HH:mm').format(time);
+  return DateFormat('yyyy-MM-dd HH:mm').format(time);
+}
+
+String formatConversationTime(DateTime? time) {
+  if (time == null) return '';
+  final now = DateTime.now();
+  final diff = now.difference(time);
+  if (diff.inMinutes < 1) return '刚刚';
+  if (diff.inHours < 1) return '${diff.inMinutes} 分钟前';
+  final sameDay = now.year == time.year && now.month == time.month && now.day == time.day;
+  if (sameDay) return DateFormat('HH:mm').format(time);
+  if (now.year == time.year) return DateFormat('MM-dd').format(time);
+  return DateFormat('yyyy-MM-dd').format(time);
+}
+
+String formatFileSize(int bytes) {
+  if (bytes < 1024) return '$bytes B';
+  if (bytes < 1024 * 1024) return '${(bytes / 1024).toStringAsFixed(1)} KB';
+  return '${(bytes / 1024 / 1024).toStringAsFixed(1)} MB';
+}
+
+/// 通话/会议记录，与服务端 `PublicCall` 对应
+class CallInfo {
+  final String id;
+  final String kind; // direct | meeting
+  final String mode; // voice | video
+  final String status; // ringing | active | ended | cancelled | rejected | missed
+  final String? conversationId;
+  final String creatorId;
+  final String creatorName;
+  final String? calleeId;
+  final String? calleeName;
+  final String title;
+  final String roomName;
+  final int maxParticipants;
+  final DateTime? createdAt;
+  final DateTime? acceptedAt;
+  final DateTime? endedAt;
+
+  const CallInfo({
+    required this.id,
+    required this.kind,
+    required this.mode,
+    required this.status,
+    required this.conversationId,
+    required this.creatorId,
+    required this.creatorName,
+    required this.calleeId,
+    required this.calleeName,
+    required this.title,
+    required this.roomName,
+    required this.maxParticipants,
+    required this.createdAt,
+    required this.acceptedAt,
+    required this.endedAt,
+  });
+
+  bool get isMeeting => kind == 'meeting';
+  bool get isDirect => kind == 'direct';
+  bool get isVideo => mode == 'video';
+
+  factory CallInfo.fromJson(Map<String, dynamic> json) {
+    final id = _str(json['id']);
+    if (id.isEmpty) throw const FormatException('通话记录缺少 id');
+    final kindRaw = _str(json['kind'], 'direct');
+    final modeRaw = _str(json['mode'], 'video');
+    return CallInfo(
+      id: id,
+      kind: kindRaw == 'meeting' ? 'meeting' : 'direct',
+      mode: modeRaw == 'voice' ? 'voice' : 'video',
+      status: _str(json['status'], 'ringing'),
+      conversationId: json['conversationId'] is String ? json['conversationId'] as String : null,
+      creatorId: _str(json['creatorId']),
+      creatorName: _str(json['creatorName']),
+      calleeId: json['calleeId'] is String ? json['calleeId'] as String : null,
+      calleeName: json['calleeName'] is String ? json['calleeName'] as String : null,
+      title: _str(json['title']),
+      roomName: _str(json['roomName']),
+      maxParticipants: _int(json['maxParticipants'], 100),
+      createdAt: parseTime(json['createdAt']),
+      acceptedAt: parseTime(json['acceptedAt']),
+      endedAt: parseTime(json['endedAt']),
+    );
+  }
+}
+
+/// 服务端签发的进房凭证（提供方无关：provider + url + token）
+class RtcInfo {
+  final String provider;
+  final String url;
+  final String token;
+
+  const RtcInfo({required this.provider, required this.url, required this.token});
+
+  factory RtcInfo.fromJson(Map<String, dynamic> json) {
+    final url = _str(json['url']);
+    final token = _str(json['token']);
+    if (url.isEmpty || token.isEmpty) {
+      throw const FormatException('进房凭证不完整');
+    }
+    return RtcInfo(provider: _str(json['provider'], 'livekit'), url: url, token: token);
+  }
+}
+
+class CallJoinResult {
+  final CallInfo call;
+  final RtcInfo rtc;
+
+  const CallJoinResult({required this.call, required this.rtc});
+}
+
+class MeetingCreateResult {
+  final CallInfo call;
+  final String joinUrl;
+
+  const MeetingCreateResult({required this.call, required this.joinUrl});
+}

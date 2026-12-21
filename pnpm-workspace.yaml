@@ -1,0 +1,6 @@
+packages:
+  # 只包含服务端与前端。桌面端（apps/desktop）是独立打包的应用，
+  # 不进 workspace：它的 electron 依赖体积大，且会让服务端镜像的
+  # `pnpm install --frozen-lockfile` 因 lockfile importer 与构建上下文不一致而失败。
+  - 'apps/server'
+  - 'apps/web'

@@ -1,0 +1,41 @@
+# 本地打包配置：只产出 Windows 安装包 / 免安装版，不发布到任何远端。
+appId: com.xzrobot.im
+productName: IM
+copyright: Copyright © 2026 XZRobot
+
+directories:
+  output: release
+  buildResources: build
+
+# 只打包编译产物与运行时图标；web 构建由服务端提供，不在安装包里重复
+files:
+  - dist/**/*
+  - package.json
+  - build/icon.ico
+
+asar: true
+compression: normal
+
+win:
+  target:
+    - target: nsis
+      arch:
+        - x64
+    - target: portable
+      arch:
+        - x64
+  icon: build/icon.ico
+  artifactName: ${productName}-${version}-${arch}.${ext}
+
+nsis:
+  oneClick: false
+  perMachine: false
+  allowToChangeInstallationDirectory: true
+  createDesktopShortcut: true
+  createStartMenuShortcut: true
+  shortcutName: IM
+  # 卸载时保留用户数据（登录 cookie 等），重装不用重新登录
+  deleteAppDataOnUninstall: false
+
+portable:
+  artifactName: ${productName}-${version}-portable.${ext}

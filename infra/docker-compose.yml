@@ -1,0 +1,65 @@
+# 生产部署：单容器同时提供 /api/* 与前端静态文件，监听 8095。
+# 用法：cd infra && docker compose --env-file ../.env.prod up -d --build
+# （必须在 infra/ 目录里执行：build.context 是相对路径 `..`，用 --project-directory 会解析错位）
+#
+# 对外地址是 https://ai.xzrobot.com/im/（nginx 终止 TLS 并剥掉 /im 前缀），
+# 容器内仍是 http://127.0.0.1:8095 且路由不带前缀。
+#
+# 机密（DATABASE_URL / SSO_SCIM_TOKEN / SESSION_SECRET / MINIO_*）不进镜像也不写进本文件，
+# 由 compose 从 --env-file 指定的文件取值；缺失时 compose 会直接报错。
+services:
+  im:
+    build:
+      context: ..
+      dockerfile: infra/Dockerfile
+      args:
+        # 与 nginx 的 location /im/ 保持一致；本地/根路径部署时传 IM_WEB_BASE=/
+        IM_WEB_BASE: ${IM_WEB_BASE:-/im/}
+    restart: unless-stopped
+    ports:
+      - '8095:8095'
+    environment:
+      NODE_ENV: production
+      PORT: 8095
+      DATABASE_URL: ${DATABASE_URL:?DATABASE_URL 未设置}
+      SSO_ISSUER: https://auth.xzrobot.com
+      SSO_CLIENT_ID: im
+      # 必须与 SSO 侧 clients.json 里 im 客户端的 redirect_uris 逐字符一致
+      SSO_REDIRECT_URI: ${SSO_REDIRECT_URI:-https://ai.xzrobot.com/im/api/auth/oidc/callback}
+      SSO_SCIM_BASE: https://auth.xzrobot.com
+      SSO_SCIM_TOKEN: ${SSO_SCIM_TOKEN:?SSO_SCIM_TOKEN 未设置}
+      SESSION_SECRET: ${SESSION_SECRET:?SESSION_SECRET 未设置（至少 32 字符）}
+      # 对外是 HTTPS：cookie 带 Secure。若回退到内网明文 HTTP，这里必须设 false，
+      # 否则浏览器不回传 cookie，表现为「登录完又 401」。
+      SESSION_COOKIE_SECURE: ${SESSION_COOKIE_SECURE:-true}
+      # 登录成功/失败后 302 回跳的页面地址前缀，与前端构建基路径一致。
+      # 只影响浏览器跳转，不影响服务端内部路由（仍不带 /im，由 nginx 剥）。
+      WEB_BASE: ${WEB_BASE:-/im/}
+      # IM 管理员工号白名单（逗号分隔）：上游部门数据未补全期间的临时通道。
+      # 不设置时为空 = 不启用，行为与之前完全一致
+      IM_ADMIN_SUBS: ${IM_ADMIN_SUBS:-}
+      # 实时推送总线。不配则 /ws 不注册，前端收不到实时消息（表现为「刷新才看得到」）。
+      # 与其他应用共用实例，务必保留 im: 前缀
+      REDIS_URL: ${REDIS_URL:?REDIS_URL 未设置（实时推送必需）}
+      REDIS_PREFIX: ${REDIS_PREFIX:-im:}
+      # WS 的 Origin 白名单。容器里 request.protocol 是 http（TLS 在 nginx 终止），
+      # 不显式配置会推导出 http://ai.xzrobot.com，与浏览器的 https Origin 对不上 → 握手 1008。
+      PUBLIC_ORIGIN: ${PUBLIC_ORIGIN:-https://ai.xzrobot.com}
+      # 对象存储（附件）。端点必须是容器能访问到的地址，不要写 127.0.0.1
+      MINIO_ENDPOINT: ${MINIO_ENDPOINT:?MINIO_ENDPOINT 未设置}
+      MINIO_PORT: ${MINIO_PORT:-9000}
+      MINIO_USE_SSL: ${MINIO_USE_SSL:-false}
+      MINIO_ACCESS_KEY: ${MINIO_ACCESS_KEY:?MINIO_ACCESS_KEY 未设置}
+      MINIO_SECRET_KEY: ${MINIO_SECRET_KEY:?MINIO_SECRET_KEY 未设置}
+      MINIO_BUCKET: ${MINIO_BUCKET:-im-attachments}
+      # 外部机器人 webhook 白名单（逗号分隔的 host:port）。
+      # 为空 = 外部机器人功能关闭：创建 external 机器人返回 400，已有机器人不投递。
+      # 绝不要填成通配或公网任意地址，这是 SSRF 的唯一防线。
+      BOT_WEBHOOK_ALLOWED_HOSTS: ${BOT_WEBHOOK_ALLOWED_HOSTS:-}
+      # 音视频通话/会议：RTC 提供方插件与 LiveKit（自建 SFU）配置。
+      # 三项 LIVEKIT_* 全空 = 通话功能关闭（接口 503），聊天功能不受影响。
+      CALLS_PROVIDER: ${CALLS_PROVIDER:-livekit}
+      LIVEKIT_URL: ${LIVEKIT_URL:-}
+      LIVEKIT_API_URL: ${LIVEKIT_API_URL:-}
+      LIVEKIT_API_KEY: ${LIVEKIT_API_KEY:-}
+      LIVEKIT_API_SECRET: ${LIVEKIT_API_SECRET:-}
