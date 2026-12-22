@@ -261,6 +261,101 @@ class ApiClient {
     throw const ApiException(500, '上传附件响应格式有误');
   }
 
+  /// 大文件分片上传（普通文件 ≤1GB，每片 8MB；服务端中转 S3 Multipart）。
+  Future<String> uploadFileChunked({
+    required List<int> bytes,
+    required String fileName,
+    String? mime,
+    void Function(int percent)? onProgress,
+  }) async {
+    final name = fileName.trim().isEmpty ? 'file' : fileName.trim();
+    final resolvedMime = (mime == null || mime.trim().isEmpty)
+        ? _mediaTypeFor(name, 'file').mimeType
+        : mime.trim();
+    final created = await _request(
+      'POST',
+      '/api/uploads',
+      body: {
+        'kind': 'file',
+        'name': name,
+        'size': bytes.length,
+        'mime': resolvedMime,
+      },
+    );
+    if (created is! Map || created['uploadId'] is! String || created['partSize'] is! num) {
+      throw const ApiException(500, '初始化分片上传失败');
+    }
+    final uploadId = created['uploadId'] as String;
+    final partSize = (created['partSize'] as num).toInt();
+    if (partSize <= 0) throw const ApiException(500, '分片大小配置有误');
+    final partsTotal = (bytes.length + partSize - 1) ~/ partSize;
+    var uploaded = 0;
+    try {
+      for (var partNumber = 1; partNumber <= partsTotal; partNumber++) {
+        final start = (partNumber - 1) * partSize;
+        final end = start + partSize > bytes.length ? bytes.length : start + partSize;
+        final chunk = bytes.sublist(start, end);
+        var attempt = 0;
+        for (;;) {
+          try {
+            final uri = _uri('/api/uploads/${Uri.encodeComponent(uploadId)}/parts/$partNumber');
+            final headers = _headers();
+            headers['Content-Type'] = 'application/octet-stream';
+            final response = await _client
+                .put(uri, headers: headers, body: chunk)
+                .timeout(const Duration(seconds: 120));
+            final decoded = _decodeBody(response);
+            if (response.statusCode < 200 || response.statusCode >= 300) {
+              if (response.statusCode == 401) onUnauthorized?.call();
+              final retryable = response.statusCode >= 500 ||
+                  response.statusCode == 429 ||
+                  response.statusCode == 408;
+              if (retryable && attempt < 1) {
+                attempt += 1;
+                await Future<void>.delayed(const Duration(milliseconds: 300));
+                continue;
+              }
+              throw ApiException(response.statusCode, _messageFrom(response, decoded));
+            }
+            break;
+          } on TimeoutException {
+            if (attempt < 1) {
+              attempt += 1;
+              continue;
+            }
+            throw const ApiException(0, '分片上传超时，请重试');
+          } on http.ClientException {
+            if (attempt < 1) {
+              attempt += 1;
+              await Future<void>.delayed(const Duration(milliseconds: 300));
+              continue;
+            }
+            throw const ApiException(0, '分片上传网络失败，请重试');
+          }
+        }
+        uploaded = end;
+        onProgress?.call(bytes.isEmpty ? 100 : ((uploaded / bytes.length) * 100).floor().clamp(0, 100));
+      }
+      final completed = await _request(
+        'POST',
+        '/api/uploads/${Uri.encodeComponent(uploadId)}/complete',
+      );
+      if (completed is Map && completed['attachmentId'] is String) {
+        return completed['attachmentId'] as String;
+      }
+      throw const ApiException(500, '分片上传完成响应格式有误');
+    } catch (_) {
+      try {
+        await _request(
+          'DELETE',
+          '/api/uploads/${Uri.encodeComponent(uploadId)}',
+          expectJson: false,
+        );
+      } catch (_) {}
+      rethrow;
+    }
+  }
+
   Future<int> markRead(String conversationId, int seq) async {
     final data = await _request(
       'POST',
@@ -412,6 +507,317 @@ class ApiClient {
       'POST',
       '/api/calls/${Uri.encodeComponent(callId)}/participants/${Uri.encodeComponent(userId)}/remove',
     );
+  }
+
+  // ------------------------------------------------------------------ //
+  //  消息编辑 / 撤回 / 表情回应 / 删除 / 偏好 / 草稿
+  // ------------------------------------------------------------------ //
+
+  Future<Message> editMessage(String messageId, String text) async {
+    final data = await _request(
+      'PATCH',
+      '/api/messages/${Uri.encodeComponent(messageId)}',
+      body: {'text': text},
+    );
+    if (data is Map && data['message'] is Map) {
+      return Message.fromJson(Map<String, dynamic>.from(data['message'] as Map));
+    }
+    throw const ApiException(500, '编辑消息响应格式有误');
+  }
+
+  Future<Message?> recallMessage(String conversationId, String messageId) async {
+    final data = await _request(
+      'POST',
+      '/api/conversations/${Uri.encodeComponent(conversationId)}/messages/${Uri.encodeComponent(messageId)}/revoke',
+      expectJson: false,
+    );
+    if (data is Map && data['message'] is Map) {
+      return Message.fromJson(Map<String, dynamic>.from(data['message'] as Map));
+    }
+    return null;
+  }
+
+  Future<List<MessageReaction>> toggleReaction(
+    String messageId,
+    String emoji, {
+    required bool add,
+  }) async {
+    final data = await _request(
+      'POST',
+      '/api/messages/${Uri.encodeComponent(messageId)}/reactions',
+      body: {'emoji': emoji, 'op': add ? 'add' : 'remove'},
+    );
+    if (data is Map && data['reactions'] is List) {
+      return (data['reactions'] as List)
+          .whereType<Map>()
+          .map((e) => MessageReaction.fromJson(Map<String, dynamic>.from(e)))
+          .where((r) => r.emoji.isNotEmpty && r.userIds.isNotEmpty)
+          .toList();
+    }
+    return const [];
+  }
+
+  Future<void> deleteConversation(String conversationId) async {
+    await _request(
+      'DELETE',
+      '/api/conversations/${Uri.encodeComponent(conversationId)}',
+      expectJson: false,
+    );
+  }
+
+  Future<Map<String, dynamic>> updateConversationPrefs(
+    String conversationId, {
+    bool? pinned,
+    String? muted,
+    bool? markUnread,
+  }) async {
+    final body = <String, dynamic>{};
+    if (pinned != null) body['pinned'] = pinned;
+    if (muted != null) body['muted'] = muted;
+    if (markUnread != null) body['markUnread'] = markUnread;
+    final data = await _request(
+      'PATCH',
+      '/api/conversations/${Uri.encodeComponent(conversationId)}/prefs',
+      body: body,
+    );
+    if (data is Map) return Map<String, dynamic>.from(data);
+    return const {};
+  }
+
+  Future<String> getDraft(String conversationId) async {
+    final data = await _request(
+      'GET',
+      '/api/conversations/${Uri.encodeComponent(conversationId)}/draft',
+    );
+    if (data is Map && data['text'] is String) return data['text'] as String;
+    return '';
+  }
+
+  Future<void> saveDraft(String conversationId, String text) async {
+    await _request(
+      'PUT',
+      '/api/conversations/${Uri.encodeComponent(conversationId)}/draft',
+      body: {'text': text},
+      expectJson: false,
+    );
+  }
+
+  Future<Map<String, dynamic>> searchMessages({
+    required String q,
+    String? conversationId,
+    String? senderId,
+    int limit = 20,
+    String? cursor,
+  }) async {
+    final data = await _request(
+      'GET',
+      '/api/search/messages',
+      query: {
+        'q': q,
+        'limit': '$limit',
+        if (conversationId != null && conversationId.isNotEmpty) 'conversationId': conversationId,
+        if (senderId != null && senderId.isNotEmpty) 'senderId': senderId,
+        if (cursor != null && cursor.isNotEmpty) 'cursor': cursor,
+      },
+    );
+    if (data is! Map) return const {'results': [], 'nextCursor': null};
+    final results = (data['results'] is List ? data['results'] as List : const [])
+        .whereType<Map>()
+        .map((e) => SearchHit.fromJson(Map<String, dynamic>.from(e)))
+        .toList();
+    return {
+      'results': results,
+      'nextCursor': data['nextCursor'] is String ? data['nextCursor'] as String : null,
+    };
+  }
+
+  // ------------------------------------------------------------------ //
+  //  在线状态 / 通知设置 / 群公告 / 群待办 / 群文件 / 通话记录
+  // ------------------------------------------------------------------ //
+
+  Future<Map<String, PresenceEntry>> getPresence(List<String> userIds) async {
+    if (userIds.isEmpty) return const {};
+    final unique = userIds.where((id) => id.isNotEmpty).toSet().toList();
+    if (unique.isEmpty) return const {};
+    final data = await _request(
+      'GET',
+      '/api/presence',
+      query: {'userIds': unique.take(200).join(',')},
+    );
+    if (data is! Map || data['presences'] is! Map) return const {};
+    final out = <String, PresenceEntry>{};
+    (data['presences'] as Map).forEach((key, value) {
+      if (key is String && value is Map) {
+        out[key] = PresenceEntry.fromJson(Map<String, dynamic>.from(value));
+      }
+    });
+    return out;
+  }
+
+  Future<void> updateMyPresence({
+    required String status,
+    String? customStatus,
+    String? customEmoji,
+    int? ttlSeconds,
+    bool clearTtl = false,
+  }) async {
+    final body = <String, dynamic>{
+      'status': status,
+      'customStatus': customStatus,
+      'customEmoji': customEmoji,
+    };
+    if (clearTtl) {
+      body['ttlSeconds'] = null;
+    } else if (ttlSeconds != null) {
+      body['ttlSeconds'] = ttlSeconds;
+    }
+    await _request('PUT', '/api/me/presence', body: body);
+  }
+
+  Future<NotificationSettings> getNotificationSettings() async {
+    final data = await _request('GET', '/api/me/notification-settings');
+    if (data is Map && data['settings'] is Map) {
+      return NotificationSettings.fromJson(Map<String, dynamic>.from(data['settings'] as Map));
+    }
+    return const NotificationSettings();
+  }
+
+  Future<NotificationSettings> updateNotificationSettings(Map<String, dynamic> patch) async {
+    final data = await _request('PATCH', '/api/me/notification-settings', body: patch);
+    if (data is Map && data['settings'] is Map) {
+      return NotificationSettings.fromJson(Map<String, dynamic>.from(data['settings'] as Map));
+    }
+    return getNotificationSettings();
+  }
+
+  Future<Map<String, dynamic>> getAnnouncements(String conversationId, {int limit = 30}) async {
+    final data = await _request(
+      'GET',
+      '/api/conversations/${Uri.encodeComponent(conversationId)}/announcements',
+      query: {'limit': '$limit'},
+    );
+    if (data is! Map) return const {'announcements': [], 'nextCursor': null, 'current': null};
+    final announcements = (data['announcements'] is List ? data['announcements'] as List : const [])
+        .whereType<Map>()
+        .map((e) => GroupAnnouncement.fromJson(Map<String, dynamic>.from(e)))
+        .toList();
+    final current = data['current'] is Map
+        ? GroupCurrentAnnouncement.fromJson(Map<String, dynamic>.from(data['current'] as Map))
+        : null;
+    return {
+      'announcements': announcements,
+      'nextCursor': data['nextCursor'] is String ? data['nextCursor'] as String : null,
+      'current': current,
+    };
+  }
+
+  Future<void> markAnnouncementRead(String conversationId, String announcementId) async {
+    await _request(
+      'POST',
+      '/api/conversations/${Uri.encodeComponent(conversationId)}/announcements/${Uri.encodeComponent(announcementId)}/read',
+      expectJson: false,
+    );
+  }
+
+  Future<List<GroupTodo>> getGroupTodos(String conversationId) async {
+    final data = await _request(
+      'GET',
+      '/api/conversations/${Uri.encodeComponent(conversationId)}/todos',
+    );
+    if (data is! Map || data['todos'] is! List) return const [];
+    return (data['todos'] as List)
+        .whereType<Map>()
+        .map((e) => GroupTodo.fromJson(Map<String, dynamic>.from(e)))
+        .toList();
+  }
+
+  Future<GroupTodo> createGroupTodo(String conversationId, String text, {String? assigneeId}) async {
+    final body = <String, dynamic>{'text': text};
+    if (assigneeId != null) body['assigneeId'] = assigneeId;
+    final data = await _request(
+      'POST',
+      '/api/conversations/${Uri.encodeComponent(conversationId)}/todos',
+      body: body,
+    );
+    if (data is Map && data['todo'] is Map) {
+      return GroupTodo.fromJson(Map<String, dynamic>.from(data['todo'] as Map));
+    }
+    throw const ApiException(500, '创建待办响应格式有误');
+  }
+
+  Future<GroupTodo> setGroupTodoDone(
+    String conversationId,
+    String todoId,
+    bool done,
+  ) async {
+    final data = await _request(
+      'PATCH',
+      '/api/conversations/${Uri.encodeComponent(conversationId)}/todos/${Uri.encodeComponent(todoId)}',
+      body: {'done': done},
+    );
+    if (data is Map && data['todo'] is Map) {
+      return GroupTodo.fromJson(Map<String, dynamic>.from(data['todo'] as Map));
+    }
+    throw const ApiException(500, '更新待办响应格式有误');
+  }
+
+  Future<void> deleteGroupTodo(String conversationId, String todoId) async {
+    await _request(
+      'DELETE',
+      '/api/conversations/${Uri.encodeComponent(conversationId)}/todos/${Uri.encodeComponent(todoId)}',
+      expectJson: false,
+    );
+  }
+
+  Future<List<GroupFileItem>> getGroupFiles(String conversationId) async {
+    final data = await _request(
+      'GET',
+      '/api/conversations/${Uri.encodeComponent(conversationId)}/files',
+      query: {'limit': '50'},
+    );
+    if (data is! Map || data['files'] is! List) return const [];
+    return (data['files'] as List)
+        .whereType<Map>()
+        .map((e) => GroupFileItem.fromJson(Map<String, dynamic>.from(e)))
+        .toList();
+  }
+
+  Future<Map<String, dynamic>> getCallHistory({
+    String filter = 'all',
+    String? before,
+    int limit = 30,
+  }) async {
+    final data = await _request(
+      'GET',
+      '/api/calls/history',
+      query: {
+        'filter': filter,
+        'limit': '$limit',
+        if (before != null && before.isNotEmpty) 'before': before,
+      },
+    );
+    if (data is! Map) {
+      return const {'items': [], 'nextCursor': null, 'unseenMissedCount': 0};
+    }
+    final items = (data['items'] is List ? data['items'] as List : const [])
+        .whereType<Map>()
+        .map((e) => CallHistoryItem.fromJson(Map<String, dynamic>.from(e)))
+        .toList();
+    return {
+      'items': items,
+      'nextCursor': data['nextCursor'] is String ? data['nextCursor'] as String : null,
+      'unseenMissedCount': data['unseenMissedCount'] is num
+          ? (data['unseenMissedCount'] as num).toInt()
+          : 0,
+    };
+  }
+
+  Future<int> markMissedCallsSeen() async {
+    final data = await _request('POST', '/api/calls/missed/read');
+    if (data is Map && data['unseenMissedCount'] is num) {
+      return (data['unseenMissedCount'] as num).toInt();
+    }
+    return 0;
   }
 
   Map<String, String> attachmentHeaders() {

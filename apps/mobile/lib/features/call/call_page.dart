@@ -11,6 +11,30 @@ import 'call_session.dart';
 /// - 1 对 1：远端大窗 + 本地小窗；
 /// - 会议：宫格（手机两列）+ 主持人成员面板（全员静音 / 静音成员 / 移出）；
 /// - 屏幕共享：共享画面为主舞台 + 底部成员胶片条（手机端只观看，不发起共享）。
+class _ReconnectBanner extends StatelessWidget {
+  const _ReconnectBanner();
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      margin: const EdgeInsets.fromLTRB(12, 0, 12, 6),
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+      decoration: BoxDecoration(
+        color: const Color(0x33F59E0B),
+        borderRadius: BorderRadius.circular(8),
+        border: Border.all(color: const Color(0x66F59E0B)),
+      ),
+      child: const Row(
+        children: [
+          SizedBox(width: 13, height: 13, child: CircularProgressIndicator(strokeWidth: 2, color: Color(0xFFFBBF24))),
+          SizedBox(width: 8),
+          Text('网络波动，正在重连…', style: TextStyle(color: Color(0xFFFDE68A), fontSize: 12)),
+        ],
+      ),
+    );
+  }
+}
+
 class CallPage extends StatelessWidget {
   const CallPage({super.key});
 
@@ -38,6 +62,7 @@ class CallPage extends StatelessWidget {
           child: Column(
             children: [
               _buildTopBar(context, call, callInfo),
+              if (call.reconnecting) const _ReconnectBanner(),
               if ((call.error ?? '').isNotEmpty) _buildAlert(call.error!),
               Expanded(child: _buildStage(context, call, callInfo)),
               _buildControls(context, call, callInfo),
@@ -75,6 +100,39 @@ class CallPage extends StatelessWidget {
               ],
             ),
           ),
+          if (call.showQuality)
+            Tooltip(
+              message: call.qualityHint,
+              child: Container(
+                margin: const EdgeInsets.only(right: 4),
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                decoration: BoxDecoration(
+                  color: call.quality == 'poor'
+                      ? const Color(0x33F59E0B)
+                      : const Color(0x2622C55E),
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(Icons.signal_cellular_alt_rounded,
+                        size: 13,
+                        color: call.quality == 'poor'
+                            ? const Color(0xFFFBBF24)
+                            : const Color(0xFF86EFAC)),
+                    const SizedBox(width: 4),
+                    Text(call.qualityText,
+                        style: TextStyle(
+                          fontSize: 11,
+                          fontWeight: FontWeight.w600,
+                          color: call.quality == 'poor'
+                              ? const Color(0xFFFBBF24)
+                              : const Color(0xFF86EFAC),
+                        )),
+                  ],
+                ),
+              ),
+            ),
           if (info.isMeeting)
             IconButton(
               tooltip: '复制会议链接',

@@ -4,6 +4,7 @@ import '../app.dart';
 import '../core/call_utils.dart';
 import '../core/config.dart';
 import '../core/models.dart';
+import '../theme/app_theme.dart';
 import 'user_avatar.dart';
 
 class MessageBubble extends StatelessWidget {
@@ -11,6 +12,9 @@ class MessageBubble extends StatelessWidget {
   final bool isMine;
   final bool showSender;
   final Map<String, String> attachmentHeaders;
+  final String selfId;
+  final VoidCallback? onLongPress;
+  final void Function(String emoji)? onReactionTap;
 
   const MessageBubble({
     super.key,
@@ -18,39 +22,51 @@ class MessageBubble extends StatelessWidget {
     required this.isMine,
     required this.showSender,
     required this.attachmentHeaders,
+    this.selfId = '',
+    this.onLongPress,
+    this.onReactionTap,
   });
 
   @override
   Widget build(BuildContext context) {
     if (message.isSystem) {
       return Padding(
-        padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 24),
+        padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 28),
         child: Center(
-          child: Text(
-            message.text,
-            textAlign: TextAlign.center,
-            style: const TextStyle(color: Color(0xFF8A94A6), fontSize: 12),
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+            decoration: BoxDecoration(
+              color: Colors.black.withValues(alpha: 0.04),
+              borderRadius: BorderRadius.circular(20),
+            ),
+            child: Text(
+              message.text,
+              textAlign: TextAlign.center,
+              style: const TextStyle(color: AppColors.textTertiary, fontSize: 11.5),
+            ),
           ),
         ),
       );
     }
     if (message.revoked) {
-      return const Padding(
-        padding: EdgeInsets.symmetric(vertical: 8),
+      return Padding(
+        padding: const EdgeInsets.symmetric(vertical: 7, horizontal: 20),
         child: Center(
-          child: Text('消息已撤回', style: TextStyle(color: Color(0xFF9CA3AF), fontSize: 12)),
+          child: Text(
+            isMine ? '你撤回了一条消息' : '${message.senderName.isEmpty ? "对方" : message.senderName} 撤回了一条消息',
+            style: const TextStyle(color: AppColors.textQuaternary, fontSize: 11.5),
+          ),
         ),
       );
     }
 
-    final bubbleColor = isMine ? const Color(0xFF2563EB) : Colors.white;
-    final textColor = isMine ? Colors.white : const Color(0xFF1F2937);
-
-    final content = _buildContent(context, textColor);
+    final bubbleColor = isMine ? AppColors.accent : AppColors.bubbleIn;
+    final textColor = isMine ? Colors.white : AppColors.text;
+    final isImage = message.type == 'image';
     final bubble = Container(
-      constraints: BoxConstraints(maxWidth: MediaQuery.of(context).size.width * 0.72),
-      padding: message.type == 'image'
-          ? const EdgeInsets.all(4)
+      constraints: BoxConstraints(maxWidth: MediaQuery.of(context).size.width * 0.74),
+      padding: isImage
+          ? const EdgeInsets.all(3)
           : const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
       decoration: BoxDecoration(
         color: bubbleColor,
@@ -60,11 +76,10 @@ class MessageBubble extends StatelessWidget {
           bottomLeft: Radius.circular(isMine ? 16 : 4),
           bottomRight: Radius.circular(isMine ? 4 : 16),
         ),
-        boxShadow: const [
-          BoxShadow(color: Color(0x0F000000), blurRadius: 4, offset: Offset(0, 1)),
-        ],
+        border: isMine ? null : Border.all(color: AppColors.borderWeak),
+        boxShadow: AppShadows.bubble,
       ),
-      child: content,
+      child: _buildContent(context, textColor),
     );
 
     final column = Column(
@@ -75,15 +90,45 @@ class MessageBubble extends StatelessWidget {
             padding: const EdgeInsets.only(left: 4, bottom: 3),
             child: Text(
               message.senderName.isEmpty ? '未知用户' : message.senderName,
-              style: const TextStyle(fontSize: 12, color: Color(0xFF6B7280)),
+              style: const TextStyle(fontSize: 11.5, color: AppColors.textTertiary),
             ),
           ),
-        bubble,
+        GestureDetector(
+          onLongPress: onLongPress,
+          child: bubble,
+        ),
+        if (message.reactions.isNotEmpty) ...[
+          const SizedBox(height: 5),
+          Wrap(
+            spacing: 5,
+            runSpacing: 4,
+            children: [
+              for (final reaction in message.reactions)
+                _ReactionChip(
+                  reaction: reaction,
+                  mine: selfId.isNotEmpty && reaction.userIds.contains(selfId),
+                  onTap: onReactionTap == null ? null : () => onReactionTap!(reaction.emoji),
+                ),
+            ],
+          ),
+        ],
         Padding(
           padding: const EdgeInsets.only(top: 3, left: 4, right: 4),
-          child: Text(
-            formatMessageTime(message.createdAt),
-            style: const TextStyle(fontSize: 10, color: Color(0xFF9CA3AF)),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(
+                formatMessageTime(message.createdAt),
+                style: const TextStyle(fontSize: 10, color: AppColors.textQuaternary),
+              ),
+              if (message.edited) ...[
+                const SizedBox(width: 5),
+                const Text(
+                  '已编辑',
+                  style: TextStyle(fontSize: 10, color: AppColors.textQuaternary),
+                ),
+              ],
+            ],
           ),
         ),
       ],
@@ -96,11 +141,7 @@ class MessageBubble extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           if (!isMine) ...[
-            UserAvatar(
-              name: message.senderName,
-              seed: message.senderId,
-              size: 34,
-            ),
+            UserAvatar(name: message.senderName, seed: message.senderId, size: 34),
             const SizedBox(width: 8),
           ],
           Flexible(child: column),
@@ -114,9 +155,9 @@ class MessageBubble extends StatelessWidget {
       case 'image':
         final attachment = message.attachment;
         if (attachment == null) return _text('[图片]', textColor);
-        final url = AppConfig.apiUrl('/api/attachments/${attachment.id}');
+        final url = AppConfig.apiUrl('/api/attachments/${attachment.id}?preview=1');
         return ClipRRect(
-          borderRadius: BorderRadius.circular(12),
+          borderRadius: BorderRadius.circular(13),
           child: Image.network(
             url,
             headers: attachmentHeaders,
@@ -145,9 +186,9 @@ class MessageBubble extends StatelessWidget {
               child: const Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  Icon(Icons.broken_image_outlined, color: Color(0xFF9CA3AF)),
+                  Icon(Icons.broken_image_outlined, color: AppColors.textQuaternary),
                   SizedBox(height: 4),
-                  Text('图片加载失败', style: TextStyle(fontSize: 12, color: Color(0xFF6B7280))),
+                  Text('图片加载失败', style: TextStyle(fontSize: 12, color: AppColors.textTertiary)),
                 ],
               ),
             ),
@@ -160,16 +201,36 @@ class MessageBubble extends StatelessWidget {
         return Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Icon(Icons.insert_drive_file_outlined, color: textColor, size: 28),
-            const SizedBox(width: 8),
+            Container(
+              width: 38,
+              height: 38,
+              decoration: BoxDecoration(
+                color: isMine ? Colors.white.withValues(alpha: 0.18) : AppColors.accentSoft,
+                borderRadius: BorderRadius.circular(10),
+              ),
+              child: Icon(
+                Icons.insert_drive_file_outlined,
+                color: isMine ? Colors.white : AppColors.accent,
+                size: 21,
+              ),
+            ),
+            const SizedBox(width: 9),
             Flexible(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  Text(name, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: textColor, fontWeight: FontWeight.w600)),
+                  Text(
+                    name,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(color: textColor, fontWeight: FontWeight.w600, fontSize: 13.5),
+                  ),
                   if (size.isNotEmpty)
-                    Text(size, style: TextStyle(color: textColor.withValues(alpha: 0.75), fontSize: 11)),
+                    Text(
+                      size,
+                      style: TextStyle(color: textColor.withValues(alpha: 0.75), fontSize: 11),
+                    ),
                 ],
               ),
             ),
@@ -180,9 +241,10 @@ class MessageBubble extends StatelessWidget {
         return Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Icon(Icons.mic_none_rounded, color: textColor, size: 20),
+            Icon(Icons.mic_none_rounded, color: textColor, size: 19),
             const SizedBox(width: 6),
-            Text(seconds == null ? '语音消息' : '语音 $seconds秒', style: TextStyle(color: textColor)),
+            Text(seconds == null ? '语音消息' : '语音 $seconds″',
+                style: TextStyle(color: textColor, fontSize: 14)),
           ],
         );
       case 'card':
@@ -194,7 +256,13 @@ class MessageBubble extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.start,
           mainAxisSize: MainAxisSize.min,
           children: [
-            Text(title, style: TextStyle(color: isMine ? Colors.white : const Color(0xFF111827), fontWeight: FontWeight.w700)),
+            Text(
+              title,
+              style: TextStyle(
+                color: isMine ? Colors.white : AppColors.text,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
             if (cardText.isNotEmpty) ...[
               const SizedBox(height: 4),
               Text(cardText, style: TextStyle(color: textColor, fontSize: 13)),
@@ -208,7 +276,6 @@ class MessageBubble extends StatelessWidget {
                     style: TextStyle(color: textColor.withValues(alpha: 0.9), fontSize: 12),
                   ),
                 ),
-            // 卡片动作按钮：目前支持带 ?call=<id> 的会议邀请链接，点击在应用内入会
             ..._buildCardActions(context, card, textColor),
           ],
         );
@@ -217,7 +284,6 @@ class MessageBubble extends StatelessWidget {
     }
   }
 
-  /// 渲染卡片里可执行的会议邀请按钮（其它类型的动作暂不处理）
   List<Widget> _buildCardActions(
     BuildContext context,
     Map<String, dynamic> card,
@@ -239,8 +305,8 @@ class MessageBubble extends StatelessWidget {
             AppScope.of(context).call.joinMeeting(callId);
           },
           style: OutlinedButton.styleFrom(
-            foregroundColor: isMine ? Colors.white : const Color(0xFF2563EB),
-            side: BorderSide(color: isMine ? Colors.white70 : const Color(0xFF2563EB)),
+            foregroundColor: isMine ? Colors.white : AppColors.accent,
+            side: BorderSide(color: isMine ? Colors.white70 : AppColors.accent),
             padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 4),
             minimumSize: const Size(0, 32),
             tapTargetSize: MaterialTapTargetSize.shrinkWrap,
@@ -269,7 +335,48 @@ class MessageBubble extends StatelessWidget {
   Widget _text(String value, Color color) {
     return Text(
       value,
-      style: TextStyle(color: color, fontSize: 15, height: 1.4),
+      style: TextStyle(color: color, fontSize: 15, height: 1.42),
+    );
+  }
+}
+
+class _ReactionChip extends StatelessWidget {
+  final MessageReaction reaction;
+  final bool mine;
+  final VoidCallback? onTap;
+
+  const _ReactionChip({required this.reaction, required this.mine, this.onTap});
+
+  @override
+  Widget build(BuildContext context) {
+    return InkWell(
+      borderRadius: BorderRadius.circular(20),
+      onTap: onTap,
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
+        decoration: BoxDecoration(
+          color: mine ? AppColors.accentSoft : AppColors.surface,
+          borderRadius: BorderRadius.circular(20),
+          border: Border.all(color: mine ? AppColors.accentBorder : AppColors.borderWeak),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(reaction.emoji, style: const TextStyle(fontSize: 13)),
+            if (reaction.userIds.length > 1) ...[
+              const SizedBox(width: 3),
+              Text(
+                '${reaction.userIds.length}',
+                style: TextStyle(
+                  fontSize: 11,
+                  fontWeight: FontWeight.w600,
+                  color: mine ? AppColors.accent : AppColors.textTertiary,
+                ),
+              ),
+            ],
+          ],
+        ),
+      ),
     );
   }
 }

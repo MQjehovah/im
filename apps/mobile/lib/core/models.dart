@@ -96,6 +96,20 @@ class Attachment {
       );
 }
 
+class MessageReaction {
+  final String emoji;
+  final List<String> userIds;
+
+  const MessageReaction({required this.emoji, required this.userIds});
+
+  factory MessageReaction.fromJson(Map<String, dynamic> json) => MessageReaction(
+        emoji: _str(json['emoji']),
+        userIds: json['userIds'] is List
+            ? (json['userIds'] as List).whereType<String>().toList()
+            : const [],
+      );
+}
+
 class Message {
   final String id;
   final String conversationId;
@@ -108,6 +122,8 @@ class Message {
   final Attachment? attachment;
   final DateTime? createdAt;
   final bool revoked;
+  final DateTime? editedAt;
+  final List<MessageReaction> reactions;
 
   const Message({
     required this.id,
@@ -121,9 +137,38 @@ class Message {
     this.attachment,
     this.createdAt,
     this.revoked = false,
+    this.editedAt,
+    this.reactions = const [],
   });
 
   bool get isSystem => type == 'system';
+
+  bool get edited => editedAt != null && !revoked;
+
+  Message copyWith({
+    String? text,
+    bool? revoked,
+    DateTime? editedAt,
+    List<MessageReaction>? reactions,
+    Attachment? attachment,
+    bool clearAttachment = false,
+  }) {
+    return Message(
+      id: id,
+      conversationId: conversationId,
+      seq: seq,
+      senderId: senderId,
+      senderName: senderName,
+      type: type,
+      text: text ?? this.text,
+      card: card,
+      attachment: clearAttachment ? null : (attachment ?? this.attachment),
+      createdAt: createdAt,
+      revoked: revoked ?? this.revoked,
+      editedAt: editedAt ?? this.editedAt,
+      reactions: reactions ?? this.reactions,
+    );
+  }
 
   String get preview {
     if (revoked) return '[已撤回]';
@@ -164,6 +209,14 @@ class Message {
           : null,
       createdAt: parseTime(json['createdAt']),
       revoked: json['revokedAt'] != null,
+      editedAt: parseTime(json['editedAt']),
+      reactions: json['reactions'] is List
+          ? (json['reactions'] as List)
+              .whereType<Map>()
+              .map((e) => MessageReaction.fromJson(Map<String, dynamic>.from(e)))
+              .where((r) => r.emoji.isNotEmpty && r.userIds.isNotEmpty)
+              .toList()
+          : const [],
     );
   }
 }
@@ -214,12 +267,13 @@ class Conversation {
   int lastReadSeq;
   int unread;
   bool hasMention;
-  final bool pinned;
-  final bool muted;
+  bool pinned;
+  bool muted;
+  bool marked;
   DateTime? lastActivity;
   final ConversationPeer? peer;
   LastMessageSummary? lastMessage;
-  final String? announcement;
+  String? announcement;
   int? peerLastReadSeq;
 
   Conversation({
@@ -232,6 +286,7 @@ class Conversation {
     required this.hasMention,
     required this.pinned,
     required this.muted,
+    this.marked = false,
     required this.lastActivity,
     this.peer,
     this.lastMessage,
@@ -267,6 +322,7 @@ class Conversation {
       hasMention: _bool(json['hasMention']),
       pinned: _bool(json['pinned']),
       muted: _bool(json['muted']),
+      marked: _bool(json['marked']) || json['markedAt'] != null,
       lastActivity: parseTime(json['lastActivity']),
       peer: peerRaw is Map
           ? ConversationPeer.fromJson(Map<String, dynamic>.from(peerRaw))
@@ -415,4 +471,343 @@ class MeetingCreateResult {
   final String joinUrl;
 
   const MeetingCreateResult({required this.call, required this.joinUrl});
+}
+
+class PresenceEntry {
+  final bool online;
+  final String status; // online | busy | away | dnd | offline
+  final String? customStatus;
+  final String? customEmoji;
+
+  const PresenceEntry({
+    required this.online,
+    required this.status,
+    this.customStatus,
+    this.customEmoji,
+  });
+
+  static const offline = PresenceEntry(online: false, status: 'offline');
+
+  bool get isOnline => online && status != 'offline';
+
+  String get label => switch (status) {
+        'online' => '在线',
+        'busy' => '忙碌',
+        'away' => '离开',
+        'dnd' => '勿扰',
+        _ => '离线',
+      };
+
+  String get summary {
+    final text = (customStatus ?? '').trim();
+    final emoji = (customEmoji ?? '').trim();
+    if (text.isNotEmpty) return emoji.isEmpty ? text : '$emoji $text';
+    if (emoji.isNotEmpty) return emoji;
+    return label;
+  }
+
+  factory PresenceEntry.fromJson(Map<String, dynamic> json) => PresenceEntry(
+        online: _bool(json['online']),
+        status: _str(json['status'], 'offline'),
+        customStatus: json['customStatus'] is String ? json['customStatus'] as String : null,
+        customEmoji: json['customEmoji'] is String ? json['customEmoji'] as String : null,
+      );
+}
+
+class NotificationSettings {
+  final bool desktopEnabled;
+  final bool soundEnabled;
+  final bool mentionOnly;
+  final bool previewEnabled;
+  final bool dndEnabled;
+  final String dndStart;
+  final String dndEnd;
+  final bool dndAllowMentions;
+
+  const NotificationSettings({
+    this.desktopEnabled = true,
+    this.soundEnabled = true,
+    this.mentionOnly = false,
+    this.previewEnabled = true,
+    this.dndEnabled = false,
+    this.dndStart = '22:00',
+    this.dndEnd = '08:00',
+    this.dndAllowMentions = true,
+  });
+
+  factory NotificationSettings.fromJson(Map<String, dynamic> json) => NotificationSettings(
+        desktopEnabled: _bool(json['desktopEnabled'], true),
+        soundEnabled: _bool(json['soundEnabled'], true),
+        mentionOnly: _bool(json['mentionOnly']),
+        previewEnabled: _bool(json['previewEnabled'], true),
+        dndEnabled: _bool(json['dndEnabled']),
+        dndStart: _str(json['dndStart'], '22:00'),
+        dndEnd: _str(json['dndEnd'], '08:00'),
+        dndAllowMentions: _bool(json['dndAllowMentions'], true),
+      );
+}
+
+class SearchHit {
+  final String messageId;
+  final String conversationId;
+  final String conversationName;
+  final String conversationType;
+  final String senderId;
+  final String senderName;
+  final int seq;
+  final String text;
+  final DateTime? createdAt;
+  final String? attachmentName;
+
+  const SearchHit({
+    required this.messageId,
+    required this.conversationId,
+    required this.conversationName,
+    required this.conversationType,
+    required this.senderId,
+    required this.senderName,
+    required this.seq,
+    required this.text,
+    required this.createdAt,
+    this.attachmentName,
+  });
+
+  factory SearchHit.fromJson(Map<String, dynamic> json) => SearchHit(
+        messageId: _str(json['messageId']),
+        conversationId: _str(json['conversationId']),
+        conversationName: _str(json['conversationName']),
+        conversationType: _str(json['conversationType'], 'direct'),
+        senderId: _str(json['senderId']),
+        senderName: _str(json['senderName']),
+        seq: _int(json['seq']),
+        text: _str(json['text']),
+        createdAt: parseTime(json['createdAt']),
+        attachmentName:
+            json['attachmentName'] is String ? json['attachmentName'] as String : null,
+      );
+
+  String get displayConversation =>
+      conversationName.trim().isNotEmpty ? conversationName.trim() : '会话';
+}
+
+class GroupAnnouncement {
+  final String id;
+  final String content;
+  final String status;
+  final bool pinned;
+  final DateTime? publishAt;
+  final DateTime? publishedAt;
+  final bool read;
+  final String authorId;
+
+  const GroupAnnouncement({
+    required this.id,
+    required this.content,
+    required this.status,
+    required this.pinned,
+    this.publishAt,
+    this.publishedAt,
+    required this.read,
+    required this.authorId,
+  });
+
+  factory GroupAnnouncement.fromJson(Map<String, dynamic> json) => GroupAnnouncement(
+        id: _str(json['id']),
+        content: _str(json['content']),
+        status: _str(json['status'], 'published'),
+        pinned: _bool(json['pinned']),
+        publishAt: parseTime(json['publishAt']),
+        publishedAt: parseTime(json['publishedAt']),
+        read: _bool(json['read']),
+        authorId: _str(json['authorId']),
+      );
+
+  String get statusLabel => switch (status) {
+        'scheduled' => '定时发布中',
+        'canceled' => '已取消',
+        _ => '已发布',
+      };
+
+  GroupAnnouncement markRead() => GroupAnnouncement(
+        id: id,
+        content: content,
+        status: status,
+        pinned: pinned,
+        publishAt: publishAt,
+        publishedAt: publishedAt,
+        read: true,
+        authorId: authorId,
+      );
+}
+
+class GroupCurrentAnnouncement {
+  final String id;
+  final String content;
+  final DateTime? publishedAt;
+  final bool read;
+
+  const GroupCurrentAnnouncement({
+    required this.id,
+    required this.content,
+    this.publishedAt,
+    required this.read,
+  });
+
+  factory GroupCurrentAnnouncement.fromJson(Map<String, dynamic> json) =>
+      GroupCurrentAnnouncement(
+        id: _str(json['id']),
+        content: _str(json['content']),
+        publishedAt: parseTime(json['publishedAt']),
+        read: _bool(json['read']),
+      );
+}
+
+class GroupTodo {
+  final String id;
+  final String creatorId;
+  final String text;
+  final String? assigneeId;
+  final bool done;
+  final String? doneBy;
+  final DateTime? createdAt;
+
+  const GroupTodo({
+    required this.id,
+    required this.creatorId,
+    required this.text,
+    this.assigneeId,
+    required this.done,
+    this.doneBy,
+    this.createdAt,
+  });
+
+  factory GroupTodo.fromJson(Map<String, dynamic> json) => GroupTodo(
+        id: _str(json['id']),
+        creatorId: _str(json['creatorId']),
+        text: _str(json['text']),
+        assigneeId: json['assigneeId'] is String ? json['assigneeId'] as String : null,
+        done: _bool(json['done']),
+        doneBy: json['doneBy'] is String ? json['doneBy'] as String : null,
+        createdAt: parseTime(json['createdAt']),
+      );
+}
+
+class GroupFileItem {
+  final String attachmentId;
+  final String name;
+  final int size;
+  final String mime;
+  final String kind;
+  final String uploaderName;
+  final DateTime? createdAt;
+
+  const GroupFileItem({
+    required this.attachmentId,
+    required this.name,
+    required this.size,
+    required this.mime,
+    required this.kind,
+    required this.uploaderName,
+    this.createdAt,
+  });
+
+  factory GroupFileItem.fromJson(Map<String, dynamic> json) => GroupFileItem(
+        attachmentId: _str(json['attachmentId']),
+        name: _str(json['name']),
+        size: _int(json['size']),
+        mime: _str(json['mime']),
+        kind: _str(json['kind'], 'file'),
+        uploaderName: _str(json['uploaderName']),
+        createdAt: parseTime(json['createdAt']),
+      );
+}
+
+class CallHistoryItem {
+  final String id;
+  final String kind;
+  final String mode;
+  final String status;
+  final String title;
+  final String? conversationId;
+  final String? direction; // outgoing | incoming
+  final ConversationPeer? peer;
+  final String creatorId;
+  final String creatorName;
+  final String? calleeId;
+  final String? calleeName;
+  final DateTime? createdAt;
+  final int durationSeconds;
+  final bool missed;
+  final bool unseenMissed;
+
+  const CallHistoryItem({
+    required this.id,
+    required this.kind,
+    required this.mode,
+    required this.status,
+    required this.title,
+    this.conversationId,
+    this.direction,
+    this.peer,
+    required this.creatorId,
+    required this.creatorName,
+    this.calleeId,
+    this.calleeName,
+    this.createdAt,
+    required this.durationSeconds,
+    required this.missed,
+    required this.unseenMissed,
+  });
+
+  factory CallHistoryItem.fromJson(Map<String, dynamic> json) => CallHistoryItem(
+        id: _str(json['id']),
+        kind: _str(json['kind'], 'direct'),
+        mode: _str(json['mode'], 'voice'),
+        status: _str(json['status'], 'ended'),
+        title: _str(json['title']),
+        conversationId: json['conversationId'] is String ? json['conversationId'] as String : null,
+        direction: json['direction'] is String ? json['direction'] as String : null,
+        peer: json['peer'] is Map
+            ? ConversationPeer.fromJson(Map<String, dynamic>.from(json['peer'] as Map))
+            : null,
+        creatorId: _str(json['creatorId']),
+        creatorName: _str(json['creatorName']),
+        calleeId: json['calleeId'] is String ? json['calleeId'] as String : null,
+        calleeName: json['calleeName'] is String ? json['calleeName'] as String : null,
+        createdAt: parseTime(json['createdAt']),
+        durationSeconds: _int(json['durationSeconds']),
+        missed: _bool(json['missed']),
+        unseenMissed: _bool(json['unseenMissed']),
+      );
+
+  bool get isMeeting => kind == 'meeting';
+
+  String get peerName {
+    if (isMeeting) return title.trim().isEmpty ? '会议' : title.trim();
+    final name = (peer?.name ?? '').trim();
+    if (name.isNotEmpty) return name;
+    if (creatorId.isNotEmpty && direction == 'outgoing') return (calleeName ?? '').trim().isEmpty ? '对方' : calleeName!.trim();
+    return creatorName.trim().isEmpty ? '对方' : creatorName.trim();
+  }
+
+  String get statusLabel {
+    if (isMeeting) return '会议 · ${formatDuration(durationSeconds)}';
+    final dirText = direction == 'outgoing' ? '呼出' : '呼入';
+    if (missed) return '$dirText · 未接';
+    if (status == 'rejected') return '$dirText · 已拒接';
+    if (status == 'cancelled') return '$dirText · 已取消';
+    if (status == 'ended' && durationSeconds > 0) {
+      return '$dirText · ${formatDuration(durationSeconds)}';
+    }
+    return dirText;
+  }
+}
+
+String formatDuration(int seconds) {
+  if (seconds <= 0) return '00:00';
+  final h = seconds ~/ 3600;
+  final m = (seconds % 3600) ~/ 60;
+  final s = seconds % 60;
+  String two(int n) => n.toString().padLeft(2, '0');
+  return h > 0 ? '$h:${two(m)}:${two(s)}' : '${two(m)}:${two(s)}';
 }

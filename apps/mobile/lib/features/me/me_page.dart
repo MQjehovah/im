@@ -3,7 +3,11 @@ import 'package:flutter/material.dart';
 import '../../app.dart';
 import '../../core/config.dart';
 import '../../core/ws_client.dart';
+import '../../theme/app_theme.dart';
+import '../../widgets/presence_dot.dart';
 import '../../widgets/user_avatar.dart';
+import '../calls/calls_page.dart';
+import '../settings/settings_page.dart';
 
 class MePage extends StatelessWidget {
   const MePage({super.key});
@@ -20,22 +24,39 @@ class MePage extends StatelessWidget {
     final state = AppScope.of(context);
     final me = state.me;
     if (me == null) return const SizedBox.shrink();
+    final presence = state.presenceOf(me.id);
+    final connected = state.wsState == WsConnectionState.connected;
     return Scaffold(
       appBar: AppBar(
-        title: const Text('我的', style: TextStyle(fontWeight: FontWeight.w700)),
+        title: const Text('我的'),
+        actions: [
+          IconButton(
+            tooltip: '设置',
+            onPressed: () => Navigator.of(context).push(
+              MaterialPageRoute<void>(builder: (_) => const SettingsPage()),
+            ),
+            icon: const Icon(Icons.settings_outlined, size: 21),
+          ),
+          const SizedBox(width: 4),
+        ],
       ),
       body: ListView(
-        padding: const EdgeInsets.all(16),
+        padding: const EdgeInsets.fromLTRB(14, 12, 14, 28),
         children: [
           Container(
-            padding: const EdgeInsets.all(18),
+            padding: const EdgeInsets.all(16),
             decoration: BoxDecoration(
-              color: Colors.white,
-              borderRadius: BorderRadius.circular(16),
+              color: AppColors.surface,
+              borderRadius: BorderRadius.circular(AppRadius.lg),
+              border: Border.all(color: AppColors.borderWeak),
             ),
             child: Row(
               children: [
-                UserAvatar(name: me.name, seed: me.id, size: 58),
+                AvatarWithPresence(
+                  avatar: UserAvatar(name: me.name, seed: me.id, size: 58),
+                  presence: presence,
+                  dotSize: 13,
+                ),
                 const SizedBox(width: 14),
                 Expanded(
                   child: Column(
@@ -48,7 +69,11 @@ class MePage extends StatelessWidget {
                               me.name.isEmpty ? me.ssoSub : me.name,
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(fontSize: 19, fontWeight: FontWeight.w700),
+                              style: const TextStyle(
+                                fontSize: 18,
+                                fontWeight: FontWeight.w700,
+                                color: AppColors.text,
+                              ),
                             ),
                           ),
                           if (me.isAdmin)
@@ -56,17 +81,60 @@ class MePage extends StatelessWidget {
                               margin: const EdgeInsets.only(left: 8),
                               padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
                               decoration: BoxDecoration(
-                                color: const Color(0xFFFEF3C7),
-                                borderRadius: BorderRadius.circular(8),
+                                color: AppColors.warningSoft,
+                                borderRadius: BorderRadius.circular(7),
                               ),
-                              child: const Text('管理员', style: TextStyle(fontSize: 10, color: Color(0xFFB45309), fontWeight: FontWeight.w600)),
+                              child: const Text(
+                                '管理员',
+                                style: TextStyle(
+                                  fontSize: 10,
+                                  color: AppColors.warning,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
                             ),
                         ],
                       ),
                       const SizedBox(height: 4),
                       Text(
                         '工号 ${me.ssoSub} · ${me.dept.trim().isEmpty ? '未分配部门' : me.dept}',
-                        style: const TextStyle(fontSize: 12, color: Color(0xFF6B7280)),
+                        style: const TextStyle(fontSize: 12, color: AppColors.textTertiary),
+                      ),
+                      const SizedBox(height: 8),
+                      InkWell(
+                        borderRadius: BorderRadius.circular(20),
+                        onTap: () => Navigator.of(context).push(
+                          MaterialPageRoute<void>(builder: (_) => const SettingsPage()),
+                        ),
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
+                          decoration: BoxDecoration(
+                            color: AppColors.accentSoft,
+                            borderRadius: BorderRadius.circular(20),
+                            border: Border.all(color: AppColors.accentBorder),
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              PresenceDot(presence: presence, size: 8, ring: false),
+                              const SizedBox(width: 5),
+                              Flexible(
+                                child: Text(
+                                  presence.summary,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(
+                                    fontSize: 12,
+                                    color: AppColors.accent,
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(width: 4),
+                              const Icon(Icons.edit_outlined, size: 12, color: AppColors.accent),
+                            ],
+                          ),
+                        ),
                       ),
                     ],
                   ),
@@ -76,37 +144,84 @@ class MePage extends StatelessWidget {
           ),
           const SizedBox(height: 14),
           Container(
-            decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(16)),
+            decoration: BoxDecoration(
+              color: AppColors.surface,
+              borderRadius: BorderRadius.circular(AppRadius.lg),
+              border: Border.all(color: AppColors.borderWeak),
+            ),
             child: Column(
               children: [
-                ListTile(
-                  leading: Icon(
-                    state.wsState == WsConnectionState.connected
-                        ? Icons.wifi_rounded
-                        : Icons.wifi_off_rounded,
-                    color: state.wsState == WsConnectionState.connected
-                        ? const Color(0xFF16A34A)
-                        : const Color(0xFFD97706),
+                _MenuRow(
+                  icon: Icons.settings_outlined,
+                  iconColor: AppColors.accent,
+                  title: '通知与个人状态',
+                  subtitle: '免打扰时段、提示音、在线状态',
+                  onTap: () => Navigator.of(context).push(
+                    MaterialPageRoute<void>(builder: (_) => const SettingsPage()),
                   ),
-                  title: const Text('实时消息连接'),
-                  subtitle: Text(_wsLabel(state.wsState)),
                 ),
-                const Divider(height: 1, indent: 56),
-                ListTile(
-                  leading: const Icon(Icons.dns_outlined, color: Color(0xFF6B7280)),
-                  title: const Text('服务器'),
-                  subtitle: Text(AppConfig.normalizedApiBase, style: const TextStyle(fontSize: 12)),
+                const Divider(height: 1, indent: 52),
+                _MenuRow(
+                  icon: Icons.history_rounded,
+                  iconColor: const Color(0xFF0D9488),
+                  title: '通话记录',
+                  subtitle: state.unseenMissedCount > 0
+                      ? '有 ${state.unseenMissedCount} 个未接来电未查看'
+                      : '语音、视频与会议记录',
+                  trailing: state.unseenMissedCount > 0
+                      ? Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                          decoration: BoxDecoration(
+                            color: AppColors.danger,
+                            borderRadius: BorderRadius.circular(10),
+                          ),
+                          child: Text(
+                            '${state.unseenMissedCount}',
+                            style: const TextStyle(
+                              fontSize: 11,
+                              fontWeight: FontWeight.w700,
+                              color: Colors.white,
+                            ),
+                          ),
+                        )
+                      : null,
+                  onTap: () => Navigator.of(context).push(
+                    MaterialPageRoute<void>(builder: (_) => const CallsPage()),
+                  ),
                 ),
-                const Divider(height: 1, indent: 56),
-                ListTile(
-                  leading: const Icon(Icons.info_outline_rounded, color: Color(0xFF6B7280)),
-                  title: const Text('版本'),
-                  subtitle: const Text('0.1.0（Android / iOS）', style: TextStyle(fontSize: 12)),
+                const Divider(height: 1, indent: 52),
+                _MenuRow(
+                  icon: connected ? Icons.wifi_rounded : Icons.wifi_off_rounded,
+                  iconColor: connected ? AppColors.online : AppColors.warning,
+                  title: '实时消息连接',
+                  subtitle: _wsLabel(state.wsState),
+                  trailing: Container(
+                    width: 8,
+                    height: 8,
+                    decoration: BoxDecoration(
+                      color: connected ? AppColors.online : AppColors.warning,
+                      shape: BoxShape.circle,
+                    ),
+                  ),
+                ),
+                const Divider(height: 1, indent: 52),
+                _MenuRow(
+                  icon: Icons.dns_outlined,
+                  iconColor: AppColors.textTertiary,
+                  title: '服务器',
+                  subtitle: AppConfig.normalizedApiBase,
+                ),
+                const Divider(height: 1, indent: 52),
+                _MenuRow(
+                  icon: Icons.info_outline_rounded,
+                  iconColor: AppColors.textTertiary,
+                  title: '版本',
+                  subtitle: '0.1.0 · Flutter IM',
                 ),
               ],
             ),
           ),
-          const SizedBox(height: 24),
+          const SizedBox(height: 22),
           OutlinedButton.icon(
             onPressed: () async {
               final confirmed = await showDialog<bool>(
@@ -120,6 +235,7 @@ class MePage extends StatelessWidget {
                       child: const Text('取消'),
                     ),
                     FilledButton(
+                      style: FilledButton.styleFrom(backgroundColor: AppColors.danger),
                       onPressed: () => Navigator.of(ctx).pop(true),
                       child: const Text('退出'),
                     ),
@@ -131,15 +247,83 @@ class MePage extends StatelessWidget {
               }
             },
             style: OutlinedButton.styleFrom(
-              foregroundColor: const Color(0xFFDC2626),
-              side: const BorderSide(color: Color(0xFFFCA5A5)),
+              foregroundColor: AppColors.danger,
+              side: const BorderSide(color: AppColors.dangerBorder),
               minimumSize: const Size.fromHeight(48),
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(AppRadius.md)),
             ),
             icon: const Icon(Icons.logout_rounded, size: 18),
             label: const Text('退出登录'),
           ),
         ],
+      ),
+    );
+  }
+}
+
+class _MenuRow extends StatelessWidget {
+  final IconData icon;
+  final Color iconColor;
+  final String title;
+  final String subtitle;
+  final Widget? trailing;
+  final VoidCallback? onTap;
+
+  const _MenuRow({
+    required this.icon,
+    required this.iconColor,
+    required this.title,
+    required this.subtitle,
+    this.trailing,
+    this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return InkWell(
+      borderRadius: BorderRadius.circular(AppRadius.lg),
+      onTap: onTap,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(14, 11, 14, 11),
+        child: Row(
+          children: [
+            Container(
+              width: 34,
+              height: 34,
+              decoration: BoxDecoration(
+                color: iconColor.withValues(alpha: 0.1),
+                borderRadius: BorderRadius.circular(10),
+              ),
+              child: Icon(icon, size: 18, color: iconColor),
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    title,
+                    style: const TextStyle(
+                      fontSize: 14,
+                      fontWeight: FontWeight.w500,
+                      color: AppColors.text,
+                    ),
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    subtitle,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(fontSize: 11.5, color: AppColors.textTertiary),
+                  ),
+                ],
+              ),
+            ),
+            if (trailing != null) ...[trailing!, const SizedBox(width: 6)],
+            if (onTap != null)
+              const Icon(Icons.chevron_right_rounded, size: 19, color: AppColors.textQuaternary),
+          ],
+        ),
       ),
     );
   }

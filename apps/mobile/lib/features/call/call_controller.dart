@@ -68,6 +68,12 @@ class CallController extends ChangeNotifier {
   bool get micOn => _engineState.localMicOn;
   bool get cameraOn => _engineState.localCameraOn;
   bool get screenOn => _engineState.localScreenOn;
+  bool get reconnecting => _engineState.reconnecting;
+  String get quality => _engineState.quality;
+  bool get showQuality => quality == 'good' || quality == 'poor';
+  String get qualityText => quality == 'poor' ? '较差' : '良好';
+  String get qualityHint =>
+      quality == 'poor' ? '网络较差，可尝试关闭视频或切换网络' : '当前通话质量良好';
   String get durationText => formatCallDuration(_elapsedSeconds);
 
   CallParticipantView? get localParticipant {

@@ -104,6 +104,21 @@ class LiveKitCallSession extends CallSession {
     );
   }
 
+  static String _qualityOf(ConnectionQuality q) => switch (q) {
+        ConnectionQuality.excellent => 'excellent',
+        ConnectionQuality.good => 'good',
+        ConnectionQuality.poor => 'poor',
+        _ => 'unknown',
+      };
+
+  static String _combineQuality(List<String> list) {
+    final known = list.where((q) => q != 'unknown').toList();
+    if (known.isEmpty) return 'unknown';
+    if (known.contains('poor')) return 'poor';
+    if (known.contains('good')) return 'good';
+    return 'excellent';
+  }
+
   CallSessionState _snapshot() {
     final room = _room;
     if (room == null) return _state;
@@ -119,6 +134,10 @@ class LiveKitCallSession extends CallSession {
       views.add(_buildView(remote, isLocal: false, active: active));
     }
     final localView = local == null || views.isEmpty ? null : views.first;
+    final qualities = <String>[
+      if (local != null) _qualityOf(local.connectionQuality),
+      for (final remote in remotes) _qualityOf(remote.connectionQuality),
+    ];
     return CallSessionState(
       connection: _connectionName(room.connectionState),
       selfIdentity: local?.identity ?? '',
@@ -127,6 +146,7 @@ class LiveKitCallSession extends CallSession {
       localScreenOn: localView?.screenOn ?? false,
       participants: views,
       activeSpeakerIds: active.toList(),
+      quality: _combineQuality(qualities),
     );
   }
 

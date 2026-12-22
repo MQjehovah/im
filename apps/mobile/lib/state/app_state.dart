@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 
 import '../core/api_client.dart';
+import '../core/app_messenger.dart';
 import '../core/auth_service.dart';
 import '../core/models.dart';
 import '../core/notification_service.dart';
@@ -44,6 +45,16 @@ class AppState extends ChangeNotifier {
 
   WsConnectionState wsState = WsConnectionState.idle;
 
+  final Map<String, PresenceEntry> presence = {};
+  NotificationSettings notificationSettings = const NotificationSettings();
+  double? uploadProgress;
+  List<CallHistoryItem> callHistory = [];
+  String? callHistoryNextCursor;
+  int unseenMissedCount = 0;
+  bool loadingCallHistory = false;
+  String? callHistoryError;
+
+  Timer? _presenceTimer;
   bool _disposed = false;
   bool _connectedOnce = false;
   bool _handlingUnauthorized = false;
@@ -69,6 +80,8 @@ class AppState extends ChangeNotifier {
   @override
   void dispose() {
     _disposed = true;
+    _presenceTimer?.cancel();
+    _presenceTimer = null;
     for (final timer in _typingTimers.values) {
       timer.cancel();
     }
@@ -96,7 +109,12 @@ class AppState extends ChangeNotifier {
       if (restored != null) {
         me = restored;
         _startRealtime();
-        await loadConversations();
+        await Future.wait([
+          loadConversations(),
+          loadNotificationSettings(),
+          loadCallHistory(refresh: true, markSeen: false),
+        ]);
+        unawaited(loadPresenceFor([restored.id]));
       }
     } catch (e) {
       startupError = messageOf(e);
@@ -116,7 +134,12 @@ class AppState extends ChangeNotifier {
       me = user;
       _connectedOnce = false;
       _startRealtime();
-      await loadConversations();
+      await Future.wait([
+        loadConversations(),
+        loadNotificationSettings(),
+        loadCallHistory(refresh: true, markSeen: false),
+      ]);
+      unawaited(loadPresenceFor([user.id]));
     } finally {
       loggingIn = false;
       _notify();
@@ -133,6 +156,8 @@ class AppState extends ChangeNotifier {
   }
 
   Future<void> _clearSession() async {
+    _presenceTimer?.cancel();
+    _presenceTimer = null;
     call.reset();
     await wsClient.close();
     api.cookieToken = null;
@@ -152,6 +177,13 @@ class AppState extends ChangeNotifier {
     activeConversationId = null;
     wsState = WsConnectionState.idle;
     _connectedOnce = false;
+    presence.clear();
+    notificationSettings = const NotificationSettings();
+    callHistory = [];
+    callHistoryNextCursor = null;
+    unseenMissedCount = 0;
+    loadingCallHistory = false;
+    callHistoryError = null;
     _notify();
   }
 
@@ -159,6 +191,10 @@ class AppState extends ChangeNotifier {
     final token = api.cookieToken;
     if (token == null || token.isEmpty) return;
     wsClient.connect(token);
+    _presenceTimer?.cancel();
+    _presenceTimer = Timer.periodic(const Duration(seconds: 30), (_) {
+      unawaited(_refreshConversationPresence());
+    });
   }
 
   void _onUnauthorized() {
@@ -192,6 +228,7 @@ class AppState extends ChangeNotifier {
     try {
       final list = await api.getConversations();
       conversations = _sortedConversations(list);
+      unawaited(_refreshConversationPresence());
     } catch (e) {
       conversationsError = messageOf(e);
     } finally {
@@ -204,11 +241,296 @@ class AppState extends ChangeNotifier {
     final copy = [...list];
     copy.sort((a, b) {
       if (a.pinned != b.pinned) return a.pinned ? -1 : 1;
+      if (a.hasMention != b.hasMention) return a.hasMention ? -1 : 1;
+      final au = a.unread > 0 || a.marked ? 1 : 0;
+      final bu = b.unread > 0 || b.marked ? 1 : 0;
+      if (au != bu) return bu.compareTo(au);
       final ta = a.lastActivity?.millisecondsSinceEpoch ?? 0;
       final tb = b.lastActivity?.millisecondsSinceEpoch ?? 0;
-      return tb.compareTo(ta);
+      if (ta != tb) return tb.compareTo(ta);
+      return a.id.compareTo(b.id);
     });
     return copy;
+  }
+
+  // ------------------------------------------------------------------ //
+  //  在线状态 / 通知设置
+  // ------------------------------------------------------------------ //
+
+  PresenceEntry presenceOf(String userId) => presence[userId] ?? PresenceEntry.offline;
+
+  Future<void> loadPresenceFor(Iterable<String> userIds) async {
+    final ids = userIds
+        .where((id) => id.isNotEmpty)
+        .toSet()
+        .take(200)
+        .toList();
+    if (ids.isEmpty) return;
+    try {
+      final map = await api.getPresence(ids);
+      if (map.isEmpty) return;
+      presence.addAll(map);
+      _notify();
+    } catch (_) {
+      // 状态查询失败不影响主流程，下次轮询补拉
+    }
+  }
+
+  Future<void> _refreshConversationPresence() async {
+    final ids = conversations
+        .where((c) => c.peer != null && c.peer!.id.isNotEmpty)
+        .map((c) => c.peer!.id);
+    await loadPresenceFor(ids);
+  }
+
+  Future<void> loadNotificationSettings() async {
+    try {
+      notificationSettings = await api.getNotificationSettings();
+      _notify();
+    } catch (_) {
+      // 保留默认设置
+    }
+  }
+
+  Future<bool> updateNotificationSettings(Map<String, dynamic> patch) async {
+    final previous = notificationSettings;
+    try {
+      notificationSettings = await api.updateNotificationSettings(patch);
+      _notify();
+      return true;
+    } catch (e) {
+      notificationSettings = previous;
+      _notify();
+      showAppToast(messageOf(e));
+      return false;
+    }
+  }
+
+  Future<bool> updateMyPresence({
+    required String status,
+    String? customStatus,
+    String? customEmoji,
+    int? ttlSeconds,
+    bool clearTtl = false,
+  }) async {
+    try {
+      await api.updateMyPresence(
+        status: status,
+        customStatus: customStatus,
+        customEmoji: customEmoji,
+        ttlSeconds: ttlSeconds,
+        clearTtl: clearTtl,
+      );
+      final selfId = me?.id;
+      if (selfId != null) await loadPresenceFor([selfId]);
+      return true;
+    } catch (e) {
+      showAppToast(messageOf(e));
+      return false;
+    }
+  }
+
+  // ------------------------------------------------------------------ //
+  //  消息编辑 / 撤回 / 表情回应
+  // ------------------------------------------------------------------ //
+
+  Message? _findMessage(String messageId) {
+    for (final list in _messages.values) {
+      for (final m in list) {
+        if (m.id == messageId) return m;
+      }
+    }
+    return null;
+  }
+
+  void _replaceMessage(String conversationId, Message next) {
+    final list = _messages[conversationId];
+    if (list == null) return;
+    _messages[conversationId] = [
+      for (final m in list) if (m.id == next.id) next else m,
+    ];
+    final conv = conversationById(conversationId);
+    if (conv != null && conv.lastMessage?.seq == next.seq) {
+      conv.lastMessage = LastMessageSummary(
+        seq: next.seq,
+        text: next.preview,
+        senderId: next.senderId,
+        type: next.type,
+        createdAt: next.createdAt,
+      );
+    }
+    _notify();
+  }
+
+  Future<bool> editMessage(String conversationId, String messageId, String text) async {
+    try {
+      final updated = await api.editMessage(messageId, text);
+      _replaceMessage(conversationId, updated);
+      return true;
+    } catch (e) {
+      showAppToast(messageOf(e));
+      return false;
+    }
+  }
+
+  Future<bool> recallMessage(String conversationId, String messageId) async {
+    try {
+      await api.recallMessage(conversationId, messageId);
+      final existing = _findMessage(messageId);
+      if (existing != null) {
+        _replaceMessage(
+          conversationId,
+          existing.copyWith(
+            revoked: true,
+            text: '',
+            clearAttachment: true,
+            reactions: const [],
+          ),
+        );
+      }
+      final conv = conversationById(conversationId);
+      if (conv != null && conv.lastMessage?.seq == existing?.seq) {
+        conv.lastMessage = LastMessageSummary(
+          seq: conv.lastMessage!.seq,
+          text: '[已撤回]',
+          senderId: conv.lastMessage!.senderId,
+          type: conv.lastMessage!.type,
+          createdAt: conv.lastMessage!.createdAt,
+        );
+        _notify();
+      }
+      return true;
+    } catch (e) {
+      showAppToast(messageOf(e));
+      return false;
+    }
+  }
+
+  Future<void> toggleReaction(String conversationId, String messageId, String emoji) async {
+    final message = _findMessage(messageId);
+    if (message == null) return;
+    final selfId = me?.id ?? '';
+    final mine = message.reactions.any((r) => r.emoji == emoji && r.userIds.contains(selfId));
+    try {
+      final reactions = await api.toggleReaction(messageId, emoji, add: !mine);
+      _replaceMessage(conversationId, message.copyWith(reactions: reactions));
+    } catch (e) {
+      showAppToast(messageOf(e));
+    }
+  }
+
+  // ------------------------------------------------------------------ //
+  //  会话管理（隐藏 / 偏好）
+  // ------------------------------------------------------------------ //
+
+  Future<bool> deleteConversation(String conversationId) async {
+    try {
+      await api.deleteConversation(conversationId);
+      conversations = conversations.where((c) => c.id != conversationId).toList();
+      _messages.remove(conversationId);
+      _hasMore.remove(conversationId);
+      if (activeConversationId == conversationId) activeConversationId = null;
+      _notify();
+      return true;
+    } catch (e) {
+      showAppToast(messageOf(e));
+      return false;
+    }
+  }
+
+  Future<bool> updateConversationPrefs(
+    String conversationId, {
+    bool? pinned,
+    String? muted,
+    bool? markUnread,
+  }) async {
+    try {
+      final result = await api.updateConversationPrefs(
+        conversationId,
+        pinned: pinned,
+        muted: muted,
+        markUnread: markUnread,
+      );
+      final conv = conversationById(conversationId);
+      if (conv != null) {
+        if (result['pinned'] is bool) conv.pinned = result['pinned'] as bool;
+        if (result['muted'] is bool) conv.muted = result['muted'] as bool;
+        if (result['marked'] is bool) conv.marked = result['marked'] as bool;
+        conversations = _sortedConversations(conversations);
+        _notify();
+      }
+      return true;
+    } catch (e) {
+      showAppToast(messageOf(e));
+      return false;
+    }
+  }
+
+  // ------------------------------------------------------------------ //
+  //  群公告 / 群待办 / 群文件 / 通话记录
+  // ------------------------------------------------------------------ //
+
+  Future<Map<String, dynamic>> loadAnnouncements(String conversationId) {
+    return api.getAnnouncements(conversationId);
+  }
+
+  Future<bool> markAnnouncementRead(String conversationId, String announcementId) async {
+    try {
+      await api.markAnnouncementRead(conversationId, announcementId);
+      return true;
+    } catch (e) {
+      showAppToast(messageOf(e));
+      return false;
+    }
+  }
+
+  Future<List<GroupTodo>> loadGroupTodos(String conversationId) => api.getGroupTodos(conversationId);
+
+  Future<List<GroupFileItem>> loadGroupFiles(String conversationId) => api.getGroupFiles(conversationId);
+
+  Future<CallHistoryItem?> loadCallHistory({
+    bool refresh = true,
+    bool markSeen = true,
+    String filter = 'all',
+  }) async {
+    if (loadingCallHistory) return null;
+    loadingCallHistory = true;
+    callHistoryError = null;
+    if (refresh) {
+      callHistory = [];
+      callHistoryNextCursor = null;
+    }
+    _notify();
+    try {
+      final data = await api.getCallHistory(
+        filter: filter,
+        before: refresh ? null : callHistoryNextCursor,
+      );
+      final items = (data['items'] as List? ?? const []).cast<CallHistoryItem>();
+      callHistory = refresh ? items : [...callHistory, ...items];
+      callHistoryNextCursor = data['nextCursor'] is String ? data['nextCursor'] as String : null;
+      unseenMissedCount = data['unseenMissedCount'] is int ? data['unseenMissedCount'] as int : 0;
+      if (markSeen && unseenMissedCount > 0) {
+        try {
+          unseenMissedCount = await api.markMissedCallsSeen();
+        } catch (_) {}
+      }
+      return items.isNotEmpty ? items.first : null;
+    } catch (e) {
+      callHistoryError = messageOf(e);
+      return null;
+    } finally {
+      loadingCallHistory = false;
+      _notify();
+    }
+  }
+
+  Future<void> markMissedCallsSeen() async {
+    if (unseenMissedCount <= 0) return;
+    try {
+      unseenMissedCount = await api.markMissedCallsSeen();
+      _notify();
+    } catch (_) {}
   }
 
   // ------------------------------------------------------------------ //
@@ -245,11 +567,48 @@ class AppState extends ChangeNotifier {
     return out;
   }
 
-  Future<void> openConversation(String conversationId) async {
+  Future<void> openConversation(String conversationId, {int? focusSeq}) async {
     activeConversationId = conversationId;
     _notify();
+    if (focusSeq != null && focusSeq > 0) {
+      final hit = await loadMessagesAround(conversationId, focusSeq);
+      final conv = conversationById(conversationId);
+      if (conv != null && focusSeq >= conv.lastSeq) {
+        await markRead(conversationId);
+      }
+      if (hit == null && _messages[conversationId] == null) {
+        await loadMessages(conversationId, refresh: true);
+      }
+      return;
+    }
     await loadMessages(conversationId, refresh: true);
     await markRead(conversationId);
+  }
+
+  /// 加载包含指定 seq 的一页历史（以目标 seq 为窗口末尾），用于搜索结果跳转定位。
+  Future<Message?> loadMessagesAround(String conversationId, int seq) async {
+    final cached = _messages[conversationId];
+    if (cached != null && cached.any((m) => m.seq == seq)) {
+      return cached.firstWhere((m) => m.seq == seq);
+    }
+    _loadingMessages.add(conversationId);
+    _notify();
+    try {
+      final list = await api.getMessages(conversationId, beforeSeq: seq + 1, limit: 30);
+      final sorted = _sortedUnique(list);
+      _messages[conversationId] = sorted;
+      _hasMore[conversationId] = sorted.isNotEmpty && sorted.first.seq > 1;
+      _notify();
+      for (final m in sorted) {
+        if (m.seq == seq) return m;
+      }
+      return null;
+    } catch (_) {
+      return null;
+    } finally {
+      _loadingMessages.remove(conversationId);
+      _notify();
+    }
   }
 
   void leaveConversation(String conversationId) {
@@ -333,17 +692,38 @@ class AppState extends ChangeNotifier {
     _notify();
   }
 
+  static const int chunkUploadThresholdBytes = 50 * 1024 * 1024;
+
   Future<void> sendAttachment(
     String conversationId, {
     required List<int> bytes,
     required String kind,
     String? fileName,
   }) async {
-    final attachmentId = await api.uploadAttachment(
-      bytes: bytes,
-      kind: kind,
-      fileName: fileName,
-    );
+    String attachmentId;
+    uploadProgress = kind == 'file' && bytes.length > chunkUploadThresholdBytes ? 0 : null;
+    _notify();
+    try {
+      if (kind == 'file' && bytes.length > chunkUploadThresholdBytes) {
+        attachmentId = await api.uploadFileChunked(
+          bytes: bytes,
+          fileName: fileName ?? 'file',
+          onProgress: (percent) {
+            uploadProgress = percent / 100;
+            _notify();
+          },
+        );
+      } else {
+        attachmentId = await api.uploadAttachment(
+          bytes: bytes,
+          kind: kind,
+          fileName: fileName,
+        );
+      }
+    } finally {
+      uploadProgress = null;
+      _notify();
+    }
     final message = await api.sendAttachmentMessage(
       conversationId,
       attachmentId: attachmentId,
@@ -432,6 +812,40 @@ class AppState extends ChangeNotifier {
     }
     if (type == 'message') {
       _handleIncomingMessage(event);
+      return;
+    }
+    if (type == 'message_updated') {
+      final raw = event['message'];
+      if (raw is Map) {
+        final updated = Message.fromJson(Map<String, dynamic>.from(raw));
+        if (updated.id.isNotEmpty) _replaceMessage(updated.conversationId, updated);
+      }
+      return;
+    }
+    if (type == 'message_reactions') {
+      final conversationId = event['conversationId'] is String ? event['conversationId'] as String : '';
+      final messageId = event['messageId'] is String ? event['messageId'] as String : '';
+      final existing = _findMessage(messageId);
+      if (existing != null) {
+        final reactions = event['reactions'] is List
+            ? (event['reactions'] as List)
+                .whereType<Map>()
+                .map((e) => MessageReaction.fromJson(Map<String, dynamic>.from(e)))
+                .where((r) => r.emoji.isNotEmpty && r.userIds.isNotEmpty)
+                .toList()
+            : const <MessageReaction>[];
+        _replaceMessage(conversationId.isEmpty ? existing.conversationId : conversationId,
+            existing.copyWith(reactions: reactions));
+      }
+      return;
+    }
+    if (type == 'presence_updated') {
+      final userId = event['userId'] is String ? event['userId'] as String : '';
+      final raw = event['presence'];
+      if (userId.isNotEmpty && raw is Map) {
+        presence[userId] = PresenceEntry.fromJson(Map<String, dynamic>.from(raw));
+        _notify();
+      }
       return;
     }
     if (type == 'read') {

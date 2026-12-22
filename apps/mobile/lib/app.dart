@@ -6,6 +6,7 @@ import 'features/call/incoming_call_overlay.dart';
 import 'features/home/home_page.dart';
 import 'features/login/login_page.dart';
 import 'state/app_state.dart';
+import 'theme/app_theme.dart';
 
 /// 全局导航与 SnackBar 入口：来电弹层、通话页压栈、非 Widget 层提示都靠它们
 final GlobalKey<NavigatorState> appNavigatorKey = GlobalKey<NavigatorState>();
@@ -103,30 +104,7 @@ class _ImAppState extends State<ImApp> {
         debugShowCheckedModeBanner: false,
         navigatorKey: appNavigatorKey,
         scaffoldMessengerKey: appMessengerKey,
-        theme: ThemeData(
-          useMaterial3: true,
-          colorScheme: ColorScheme.fromSeed(
-            seedColor: const Color(0xFF2563EB),
-            brightness: Brightness.light,
-          ),
-          scaffoldBackgroundColor: const Color(0xFFF5F7FB),
-          appBarTheme: const AppBarTheme(
-            backgroundColor: Colors.white,
-            surfaceTintColor: Colors.transparent,
-            centerTitle: false,
-            elevation: 0,
-            scrolledUnderElevation: 1,
-          ),
-          inputDecorationTheme: InputDecorationTheme(
-            filled: true,
-            fillColor: const Color(0xFFF1F4F9),
-            contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-            border: OutlineInputBorder(
-              borderRadius: BorderRadius.circular(12),
-              borderSide: BorderSide.none,
-            ),
-          ),
-        ),
+        theme: buildAppTheme(),
         home: const _RootGate(),
       ),
     );

@@ -46,6 +46,8 @@ class CallSessionState {
   final bool localScreenOn;
   final List<CallParticipantView> participants;
   final List<String> activeSpeakerIds;
+  /// excellent | good | poor | unknown（本地+远端取最差）
+  final String quality;
 
   const CallSessionState({
     required this.connection,
@@ -55,7 +57,10 @@ class CallSessionState {
     required this.localScreenOn,
     required this.participants,
     required this.activeSpeakerIds,
+    this.quality = 'unknown',
   });
+
+  bool get reconnecting => connection == 'reconnecting';
 
   factory CallSessionState.empty() => const CallSessionState(
         connection: 'idle',
@@ -65,6 +70,7 @@ class CallSessionState {
         localScreenOn: false,
         participants: [],
         activeSpeakerIds: [],
+        quality: 'unknown',
       );
 }
 
