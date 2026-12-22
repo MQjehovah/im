@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:io';
 
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
@@ -130,16 +129,15 @@ class _ChatPageState extends State<ChatPage> {
         imageQuality: 85,
       );
       if (picked == null || !mounted) return;
-      final file = File(picked.path);
-      final size = await file.length();
-      if (size > _maxImageBytes) {
+      final bytes = await picked.readAsBytes();
+      if (bytes.lengthInBytes > _maxImageBytes) {
         _showError('图片超过 20MB，无法上传');
         return;
       }
       setState(() => _uploading = true);
       await app.sendAttachment(
         widget.conversationId,
-        file: file,
+        bytes: bytes,
         kind: 'image',
         fileName: picked.name,
       );
@@ -154,24 +152,22 @@ class _ChatPageState extends State<ChatPage> {
     final app = _app;
     if (app == null || _uploading) return;
     try {
-      final result = await FilePicker.platform.pickFiles(withData: false);
+      final result = await FilePicker.platform.pickFiles(withData: true);
       if (result == null || result.files.isEmpty || !mounted) return;
       final picked = result.files.single;
-      final path = picked.path;
-      if (path == null || path.isEmpty) {
+      final bytes = picked.bytes;
+      if (bytes == null) {
         _showError('无法读取所选文件');
         return;
       }
-      final file = File(path);
-      final size = await file.length();
-      if (size > _maxFileBytes) {
+      if (bytes.lengthInBytes > _maxFileBytes) {
         _showError('文件超过 50MB，无法上传');
         return;
       }
       setState(() => _uploading = true);
       await app.sendAttachment(
         widget.conversationId,
-        file: file,
+        bytes: bytes,
         kind: 'file',
         fileName: picked.name,
       );

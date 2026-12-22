@@ -1,9 +1,10 @@
 import 'dart:async';
 import 'dart:convert';
 
-import 'package:web_socket_channel/io.dart';
+import 'package:web_socket_channel/web_socket_channel.dart';
 
 import 'config.dart';
+import 'ws_transport.dart';
 
 enum WsConnectionState { idle, connecting, connected, offline }
 
@@ -13,7 +14,7 @@ class WsClient {
   final WsEventHandler onEvent;
   final void Function(WsConnectionState state) onState;
 
-  IOWebSocketChannel? _channel;
+  WebSocketChannel? _channel;
   StreamSubscription<dynamic>? _subscription;
   Timer? _reconnectTimer;
   String? _token;
@@ -49,14 +50,12 @@ class WsClient {
       return;
     }
     try {
-      final channel = IOWebSocketChannel.connect(
+      final channel = connectWebSocket(
         Uri.parse(AppConfig.wsUrl),
-        headers: <String, dynamic>{
+        headers: <String, String>{
           'Cookie': 'im_sid=$token',
           'Origin': AppConfig.wsOriginHeader,
         },
-        pingInterval: const Duration(seconds: 25),
-        connectTimeout: const Duration(seconds: 15),
       );
       _channel = channel;
       channel.ready.then((_) {

@@ -1,12 +1,13 @@
 import 'dart:async';
 import 'dart:convert';
-import 'dart:io';
 
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:http/http.dart' as http;
 import 'package:http_parser/http_parser.dart';
 import 'package:uuid/uuid.dart';
 
 import 'config.dart';
+import 'http_client.dart';
 import 'models.dart';
 
 class ApiException implements Exception {
@@ -20,7 +21,7 @@ class ApiException implements Exception {
 }
 
 class ApiClient {
-  final http.Client _client = http.Client();
+  final http.Client _client = createHttpClient();
   final Uuid _uuid = const Uuid();
 
   String? cookieToken;
@@ -31,9 +32,12 @@ class ApiClient {
       'Accept': 'application/json',
     };
     if (json) headers['Content-Type'] = 'application/json; charset=utf-8';
-    final token = cookieToken;
-    if (token != null && token.isNotEmpty) {
-      headers['Cookie'] = 'im_sid=$token';
+    // Web 端浏览器会自动携带同源 Cookie，手动设置 Cookie 头会被浏览器拒绝。
+    if (!kIsWeb) {
+      final token = cookieToken;
+      if (token != null && token.isNotEmpty) {
+        headers['Cookie'] = 'im_sid=$token';
+      }
     }
     return headers;
   }
@@ -84,10 +88,10 @@ class ApiClient {
       response = await http.Response.fromStream(streamed);
     } on TimeoutException {
       throw const ApiException(0, '请求超时，请检查网络后重试');
-    } on SocketException {
-      throw const ApiException(0, '无法连接服务器，请检查网络');
     } on http.ClientException catch (e) {
       throw ApiException(0, '网络请求失败：${e.message}');
+    } catch (_) {
+      throw const ApiException(0, '无法连接服务器，请检查网络');
     }
 
     final decoded = _decodeBody(response);
@@ -130,12 +134,19 @@ class ApiClient {
           .timeout(const Duration(seconds: 20));
     } on TimeoutException {
       throw const ApiException(0, '登录服务请求超时');
-    } on SocketException {
+    } on http.ClientException {
+      throw const ApiException(0, '无法连接 IM 服务器');
+    } catch (_) {
       throw const ApiException(0, '无法连接 IM 服务器');
     }
     final body = _decodeBody(response);
     if (response.statusCode < 200 || response.statusCode >= 300) {
       throw ApiException(response.statusCode, _messageFrom(response, body));
+    }
+    if (kIsWeb) {
+      // 浏览器通过 Set-Cookie 自动保存会话，JS 读不到响应头；用哨兵表示已有会话。
+      cookieToken = 'web-session';
+      return;
     }
     final setCookie = response.headers['set-cookie'] ?? '';
     final token = extractSessionToken(setCookie);
@@ -211,20 +222,19 @@ class ApiClient {
   }
 
   Future<String> uploadAttachment({
-    required File file,
+    required List<int> bytes,
     required String kind,
     String? fileName,
   }) async {
-    final name = (fileName == null || fileName.trim().isEmpty)
-        ? file.path.split(RegExp(r'[/\\]')).last
-        : fileName;
+    final rawName = (fileName ?? '').trim();
+    final name = rawName.isEmpty ? 'file' : rawName;
     final request = http.MultipartRequest('POST', _uri('/api/attachments'));
     request.headers.addAll(_headers());
     request.fields['kind'] = kind;
     request.files.add(
-      await http.MultipartFile.fromPath(
+      http.MultipartFile.fromBytes(
         'file',
-        file.path,
+        bytes,
         filename: name,
         contentType: _mediaTypeFor(name, kind),
       ),
@@ -235,7 +245,9 @@ class ApiClient {
       response = await http.Response.fromStream(streamed);
     } on TimeoutException {
       throw const ApiException(0, '上传超时，请检查网络后重试');
-    } on SocketException {
+    } on http.ClientException {
+      throw const ApiException(0, '无法连接服务器');
+    } catch (_) {
       throw const ApiException(0, '无法连接服务器');
     }
     final decoded = _decodeBody(response);
@@ -403,6 +415,7 @@ class ApiClient {
   }
 
   Map<String, String> attachmentHeaders() {
+    if (kIsWeb) return const {};
     final token = cookieToken;
     if (token == null || token.isEmpty) return const {};
     return {'Cookie': 'im_sid=$token'};

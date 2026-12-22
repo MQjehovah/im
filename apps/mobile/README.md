@@ -45,6 +45,42 @@ flutter build apk --debug
 flutter build ipa   # 需要 macOS + Xcode + 签名配置
 ```
 
+## Web / Edge 调试
+
+Web 端除 UI 预览外，已支持同源代理下的 SSO 登录、REST 与 WebSocket（浏览器 Cookie 会话）。
+首次运行会自动生成 `web/` 目录（已随仓库提交）。
+
+```powershell
+# 一键构建 + 启动本地代理 + 打开 Edge
+powershell -ExecutionPolicy Bypass -File E:\workspace_ai\im\apps\mobile\tool\run_web_edge.ps1
+
+# 或手动分步执行
+cd E:\workspace_ai\im\apps\mobile
+flutter pub get
+flutter build web --dart-define=IM_SSO_TOKEN_URL=http://127.0.0.1:5273/sso/token
+node tool\web_dev_proxy.mjs 5273   # 终端 A
+# 浏览器打开 http://127.0.0.1:5273/（或直接使用 flutter run -d edge 调试纯 UI）
+```
+
+本地代理 `tool/web_dev_proxy.mjs` 负责：
+
+- 托管 `build/web`；
+- `/im/*` 转发到 `https://ai.xzrobot.com/im/*`，并去掉响应 Cookie 的 `Secure` 属性；
+- `/im/ws` 转发到线上 WebSocket，并把 `Origin` 改写为 `https://ai.xzrobot.com`；
+- `/sso/token` 转发到 `https://auth.xzrobot.com/token`，避免浏览器跨域。
+
+SSO 的 `im` 客户端 `redirect_uris` 需要包含 `http://127.0.0.1:5273/`（以及可选的
+`http://localhost:5273/`），否则 SSO 会拒绝回调。Web 端默认配置：
+
+- `IM_API_BASE`：`${当前页面 origin}/im`（可通过 `--dart-define` 覆盖）；
+- `IM_OIDC_REDIRECT_URI`：`${当前页面 origin}/`；
+- `IM_SSO_TOKEN_URL`：默认仍为 `${IM_SSO_ISSUER}/token`，本地代理模式下通过构建参数指向
+  `http://127.0.0.1:5273/sso/token`；
+- 浏览器禁止手动设置 `Cookie` 头，Web 端会自动改用同源 Cookie（`BrowserClient.withCredentials`）。
+- 文件选择/图片上传在 Web 端读取字节后上传；通知在 Web 端降级为静默跳过。
+- 如果只想快速用 `flutter run -d edge` 调试页面结构，请保持 `IM_API_BASE` 指向同源代理地址，
+  否则浏览器会因跨域与 WS Origin 校验无法连接线上接口。
+
 ## 音视频通话与会议（LiveKit）
 
 - 入口：单聊页顶部「语音通话 / 视频通话」按钮；群聊页顶部「发起会议」；消息页顶部「发起会议」（可选通知群聊或仅生成会议链接）；会议邀请卡片上的「加入会议」按钮（卡片带 `?call=<id>` 的链接在应用内直接入会）。

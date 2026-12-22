@@ -1,9 +1,9 @@
 import 'dart:async';
 import 'dart:convert';
-import 'dart:io';
 import 'dart:math';
 
 import 'package:crypto/crypto.dart';
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
 import 'package:url_launcher/url_launcher.dart';
@@ -12,6 +12,7 @@ import 'api_client.dart';
 import 'config.dart';
 import 'models.dart';
 import 'session_store.dart';
+import 'web_browser.dart';
 
 /// 原生端通过 MethodChannel 把 OIDC 回调 URI 回传给 Flutter。
 class AuthCallbackBridge {
@@ -51,6 +52,8 @@ class AuthCallbackBridge {
 }
 
 class AuthService {
+  static const String _webPendingKey = 'im_mobile_oidc_pending';
+
   final ApiClient api;
   final SessionStore store;
   final AuthCallbackBridge bridge;
@@ -63,6 +66,19 @@ class AuthService {
 
   /// 已存会话恢复：token 有效返回 Me，401 自动清理；网络异常向上抛。
   Future<Me?> restoreSession() async {
+    if (kIsWeb) {
+      // Web 端会话在浏览器 Cookie 中（HttpOnly），直接探测 /api/auth/me。
+      api.cookieToken = 'web-session';
+      try {
+        return await api.me();
+      } on ApiException catch (e) {
+        if (e.statusCode == 401) {
+          api.cookieToken = null;
+          return null;
+        }
+        rethrow;
+      }
+    }
     final token = await store.readToken();
     if (token == null || token.isEmpty) return null;
     api.cookieToken = token;
@@ -78,8 +94,100 @@ class AuthService {
     }
   }
 
+  /// Web 端处理 SSO 回调：校验 state、换 id_token、换 IM Cookie 并清理地址栏参数。
+  Future<Me?> consumeWebCallback() async {
+    if (!kIsWeb) return null;
+    final uri = currentWebUri();
+    final params = uri.queryParameters;
+    final hasCallback = params.containsKey('code') ||
+        params.containsKey('error') ||
+        params.containsKey('state');
+    if (!hasCallback) return null;
+
+    final cleanPath = uri.path.isEmpty ? '/' : uri.path;
+    replaceWebUrl(cleanPath);
+
+    final error = params['error'];
+    if (error != null && error.isNotEmpty) {
+      final desc = params['error_description'] ?? error;
+      throw ApiException(400, '登录失败：$desc');
+    }
+    final rawPending = readWebSession(_webPendingKey);
+    removeWebSession(_webPendingKey);
+    if (rawPending == null || rawPending.isEmpty) {
+      throw const ApiException(400, '登录状态已失效，请重新登录');
+    }
+    Map<String, dynamic> pending;
+    try {
+      pending = Map<String, dynamic>.from(jsonDecode(rawPending) as Map);
+    } catch (_) {
+      throw const ApiException(400, '登录状态已失效，请重新登录');
+    }
+    final expectedState = pending['state'];
+    if (expectedState is! String || params['state'] != expectedState) {
+      throw const ApiException(400, '登录状态校验失败，请重试');
+    }
+    final code = params['code'] ?? '';
+    if (code.isEmpty) {
+      throw const ApiException(400, '登录未返回授权码，请重试');
+    }
+    final verifier = pending['verifier'];
+    final redirectUri = pending['redirectUri'];
+    if (verifier is! String || redirectUri is! String) {
+      throw const ApiException(400, '登录状态已失效，请重新登录');
+    }
+
+    final idToken = await _exchangeCode(
+      code: code,
+      verifier: verifier,
+      redirectUri: redirectUri,
+    );
+    await api.exchangeDesktopIdToken(idToken);
+    if (!kIsWeb) {
+      final sessionToken = api.cookieToken;
+      if (sessionToken != null && sessionToken.isNotEmpty) {
+        await store.writeToken(sessionToken);
+      }
+    }
+    return api.me();
+  }
+
+  /// Web 端发起登录：把 PKCE 事务存入 sessionStorage 后整页跳转 SSO 授权地址。
+  Future<Me> _loginWeb() {
+    final verifier = _randomBase64Url(32);
+    final challenge = base64UrlEncode(sha256.convert(utf8.encode(verifier)).bytes)
+        .replaceAll('=', '');
+    final state = _randomBase64Url(16);
+    final nonce = _randomBase64Url(16);
+    final redirectUri = AppConfig.oidcRedirectUri;
+    writeWebSession(
+      _webPendingKey,
+      jsonEncode({
+        'verifier': verifier,
+        'state': state,
+        'nonce': nonce,
+        'redirectUri': redirectUri,
+      }),
+    );
+    final authorizeUri = Uri.parse('${AppConfig.normalizedIssuer}/authorize').replace(
+      queryParameters: {
+        'response_type': 'code',
+        'client_id': AppConfig.ssoClientId,
+        'redirect_uri': redirectUri,
+        'scope': AppConfig.oidcScope,
+        'state': state,
+        'nonce': nonce,
+        'code_challenge': challenge,
+        'code_challenge_method': 'S256',
+      },
+    );
+    navigateWebTo(authorizeUri.toString());
+    return Completer<Me>().future;
+  }
+
   /// RFC 8252 公共客户端授权码 + PKCE；换到 id_token 后走 IM desktop-exchange 换会话。
   Future<Me> login() async {
+    if (kIsWeb) return _loginWeb();
     bridge.init();
     await bridge.takeInitialLink();
 
@@ -155,7 +263,7 @@ class AuthService {
     try {
       response = await http
           .post(
-            Uri.parse('${AppConfig.normalizedIssuer}/token'),
+            Uri.parse(AppConfig.ssoTokenUrl),
             headers: {
               'Content-Type': 'application/x-www-form-urlencoded',
               'Accept': 'application/json',
@@ -171,7 +279,9 @@ class AuthService {
           .timeout(const Duration(seconds: 20));
     } on TimeoutException {
       throw const ApiException(0, 'SSO 令牌接口请求超时');
-    } on SocketException {
+    } on http.ClientException {
+      throw const ApiException(0, '无法连接 SSO 服务');
+    } catch (_) {
       throw const ApiException(0, '无法连接 SSO 服务');
     }
 

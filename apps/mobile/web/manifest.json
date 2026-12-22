@@ -1,0 +1,35 @@
+{
+    "name": "公司 IM",
+    "short_name": "公司 IM",
+    "start_url": ".",
+    "display": "standalone",
+    "background_color": "#F5F7FB",
+    "theme_color": "#2563EB",
+    "description": "公司 IM 手机端（Web 调试版）",
+    "orientation": "portrait-primary",
+    "prefer_related_applications": false,
+    "icons": [
+        {
+            "src": "icons/Icon-192.png",
+            "sizes": "192x192",
+            "type": "image/png"
+        },
+        {
+            "src": "icons/Icon-512.png",
+            "sizes": "512x512",
+            "type": "image/png"
+        },
+        {
+            "src": "icons/Icon-maskable-192.png",
+            "sizes": "192x192",
+            "type": "image/png",
+            "purpose": "maskable"
+        },
+        {
+            "src": "icons/Icon-maskable-512.png",
+            "sizes": "512x512",
+            "type": "image/png",
+            "purpose": "maskable"
+        }
+    ]
+}

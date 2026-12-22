@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 
@@ -92,7 +91,8 @@ class AppState extends ChangeNotifier {
     _notify();
     await notifications.init();
     try {
-      final restored = await authService.restoreSession();
+      final callbackUser = await authService.consumeWebCallback();
+      final restored = callbackUser ?? await authService.restoreSession();
       if (restored != null) {
         me = restored;
         _startRealtime();
@@ -335,12 +335,12 @@ class AppState extends ChangeNotifier {
 
   Future<void> sendAttachment(
     String conversationId, {
-    required File file,
+    required List<int> bytes,
     required String kind,
     String? fileName,
   }) async {
     final attachmentId = await api.uploadAttachment(
-      file: file,
+      bytes: bytes,
       kind: kind,
       fileName: fileName,
     );
