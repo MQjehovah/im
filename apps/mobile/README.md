@@ -92,6 +92,31 @@ IM 服务端（`apps/server/src/plugins/`）与 Flutter 工作台采用同一套
 - 数据库：Prisma 模型 `CalendarEvent`、`DriveItem`；对应迁移 `20261223090000_calendar_drive`。
 - 新增后端功能插件：实现 `ImPlugin` → 加入 `createDefaultPluginRegistry()`（需要开关时配置 `IM_PLUGINS`），核心 `app.ts` 无需改动。
 
+## 外网访问（Flutter Web）
+
+外网地址：**`https://ai.xzrobot.com/im/m/`**（原 `/im/` Vue 版保持不变）。
+
+- 构建：
+
+```powershell
+powershell -ExecutionPolicy Bypass -File E:\workspace_ai\im\apps\mobile\tool\build_web_external.ps1
+```
+
+脚本等价于：
+
+```bash
+flutter build web \
+  --base-href /im/m/ \
+  --dart-define=IM_API_BASE=https://ai.xzrobot.com/im \
+  --dart-define=IM_RAG_BASE=https://ai.xzrobot.com/rag \
+  --dart-define=IM_OIDC_REDIRECT_URI=https://ai.xzrobot.com/im/m/ \
+  --dart-define=IM_SSO_TOKEN_URL=https://ai.xzrobot.com/im/m/sso-token
+```
+
+- 托管：将 `build/web` 内容放到 45 `/home/xzrobot/docker/nginx/html/im/m/`（nginx 容器挂载到 `/usr/share/nginx/html`），由 nginx `location /im/m/` 静态托管并支持 SPA 回退；
+- 同源 token 代理：nginx `location = /im/m/sso-token` 反代到 `http://127.0.0.1:8091/token`，避免浏览器跨域访问 SSO；
+- SSO：`im` 客户端 `redirect_uris` 已加入 `https://ai.xzrobot.com/im/m/`，`allowed_audiences` 含 `gateway`（笔记 token-exchange 使用）。
+
 ## Web / Edge 调试
 
 Web 端除 UI 预览外，已支持同源代理下的 SSO 登录、REST 与 WebSocket（浏览器 Cookie 会话）。
