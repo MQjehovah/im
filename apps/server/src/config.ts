@@ -153,7 +153,9 @@ const envSchema = z.object({
   LIVEKIT_API_KEY: z.preprocess(emptyToUndefined, z.string().min(1).optional()),
   LIVEKIT_API_SECRET: z.preprocess(emptyToUndefined, z.string().min(1).optional()),
   // 新通话/会议使用的 RTC 提供方插件名；缺省 livekit，写成未注册的名字会在启动时报错
-  CALLS_PROVIDER: z.preprocess(emptyToUndefined, z.string().min(1).default('livekit'))
+  CALLS_PROVIDER: z.preprocess(emptyToUndefined, z.string().min(1).default('livekit')),
+  // 后端功能插件启用清单（逗号分隔，如 calendar,drive）；留空 = 全部启用
+  IM_PLUGINS: z.preprocess(emptyToUndefined, z.string().optional())
 })
 
 /** 应用运行期配置：只承载解析后的值，不建立任何连接。 */
@@ -215,6 +217,11 @@ export interface Config {
   livekit: LiveKitConfig | null
   /** 新通话/会议使用的 RTC 提供方插件名（CALLS_PROVIDER，缺省 livekit） */
   callsProvider: string
+  /**
+   * 后端功能插件启用清单（IM_PLUGINS，逗号分隔插件 id）。
+   * null 表示未配置、启用注册表中的全部插件。
+   */
+  imPlugins: string[] | null
 }
 
 /** LiveKit 接入配置：客户端地址、服务端 API 地址与 API 密钥对 */
@@ -245,6 +252,16 @@ export interface MinioConfig {
 
 /** 默认会话有效期：12 小时 */
 const DEFAULT_SESSION_TTL_MS = 12 * 60 * 60 * 1000
+
+/** 解析 IM_PLUGINS：逗号分隔插件 id；未设置或空串返回 null（全部启用）。 */
+function parsePluginIds(raw: string | undefined): string[] | null {
+  if (raw === undefined) return null
+  const ids = raw
+    .split(',')
+    .map((item) => item.trim())
+    .filter((item) => item !== '')
+  return ids.length === 0 ? null : ids
+}
 
 /**
  * 解析 `IM_ADMIN_SUBS`：逗号分隔的工号白名单。
@@ -414,6 +431,7 @@ export function loadConfig(env: NodeJS.ProcessEnv): Config {
     },
     botWebhookAllowedHosts: parseHostAllowlist(values.BOT_WEBHOOK_ALLOWED_HOSTS),
     livekit,
-    callsProvider: values.CALLS_PROVIDER
+    callsProvider: values.CALLS_PROVIDER,
+    imPlugins: parsePluginIds(values.IM_PLUGINS)
   }
 }

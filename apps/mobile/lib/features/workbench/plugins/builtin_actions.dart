@@ -1,12 +1,101 @@
 import 'package:flutter/material.dart';
 
 import '../../../theme/app_theme.dart';
+import '../../drive/drive_page.dart';
+import '../../notes/notes_page.dart';
+import '../../schedule/schedule_page.dart';
 import '../../search/search_page.dart';
 import '../../settings/settings_page.dart';
 import '../workbench_plugin.dart';
 import '../workbench_shared.dart';
 
 /// 常用工具（宫格）动作插件。
+class NotesAction extends WorkbenchActionPlugin {
+  @override
+  String get id => 'tools.notes';
+  @override
+  String get title => '笔记';
+  @override
+  String get slot => 'tools';
+  @override
+  IconData get icon => Icons.edit_note_rounded;
+  @override
+  Color get color => const Color(0xFF0D9488);
+  @override
+  int get order => 5;
+
+  @override
+  Future<void> onTap(BuildContext context, WorkbenchContext ctx) async {
+    await Navigator.of(
+      context,
+    ).push(MaterialPageRoute<void>(builder: (_) => const NotesPage()));
+  }
+}
+
+class ScheduleAction extends WorkbenchActionPlugin {
+  @override
+  String get id => 'tools.schedule';
+  @override
+  String get title => '日程';
+  @override
+  String get slot => 'tools';
+  @override
+  IconData get icon => Icons.event_outlined;
+  @override
+  Color get color => const Color(0xFF7C3AED);
+  @override
+  int get order => 6;
+
+  @override
+  Future<void> onTap(BuildContext context, WorkbenchContext ctx) async {
+    await Navigator.of(
+      context,
+    ).push(MaterialPageRoute<void>(builder: (_) => const SchedulePage()));
+  }
+}
+
+class DriveAction extends WorkbenchActionPlugin {
+  @override
+  String get id => 'tools.drive';
+  @override
+  String get title => '云盘';
+  @override
+  String get slot => 'tools';
+  @override
+  IconData get icon => Icons.cloud_outlined;
+  @override
+  Color get color => const Color(0xFF0284C7);
+  @override
+  int get order => 7;
+
+  @override
+  Future<void> onTap(BuildContext context, WorkbenchContext ctx) async {
+    await Navigator.of(
+      context,
+    ).push(MaterialPageRoute<void>(builder: (_) => const DrivePage()));
+  }
+}
+
+class ZeroEmployeeAction extends WorkbenchActionPlugin {
+  @override
+  String get id => 'tools.zero_employee';
+  @override
+  String get title => '零号员工';
+  @override
+  String get slot => 'tools';
+  @override
+  IconData get icon => Icons.auto_awesome_rounded;
+  @override
+  Color get color => AppColors.accent;
+  @override
+  int get order => 8;
+
+  @override
+  Future<void> onTap(BuildContext context, WorkbenchContext ctx) async {
+    await ctx.openPlatform('/agent/');
+  }
+}
+
 class CreateMeetingAction extends WorkbenchActionPlugin {
   @override
   String get id => 'tools.create_meeting';
@@ -42,9 +131,9 @@ class SearchMessagesAction extends WorkbenchActionPlugin {
 
   @override
   Future<void> onTap(BuildContext context, WorkbenchContext ctx) async {
-    await Navigator.of(context).push(
-      MaterialPageRoute<void>(builder: (_) => const SearchPage()),
-    );
+    await Navigator.of(
+      context,
+    ).push(MaterialPageRoute<void>(builder: (_) => const SearchPage()));
   }
 }
 
@@ -64,7 +153,7 @@ class CallHistoryAction extends WorkbenchActionPlugin {
 
   @override
   Future<void> onTap(BuildContext context, WorkbenchContext ctx) async {
-    ctx.openTab(2);
+    ctx.openCalls();
   }
 }
 
@@ -84,9 +173,9 @@ class NotificationSettingsAction extends WorkbenchActionPlugin {
 
   @override
   Future<void> onTap(BuildContext context, WorkbenchContext ctx) async {
-    await Navigator.of(context).push(
-      MaterialPageRoute<void>(builder: (_) => const SettingsPage()),
-    );
+    await Navigator.of(
+      context,
+    ).push(MaterialPageRoute<void>(builder: (_) => const SettingsPage()));
   }
 }
 
@@ -163,7 +252,7 @@ class ContactsAction extends WorkbenchActionPlugin {
 
   @override
   Future<void> onTap(BuildContext context, WorkbenchContext ctx) async {
-    ctx.openTab(3);
+    ctx.openTab(2);
   }
 }
 
@@ -204,9 +293,9 @@ class AgentAction extends _PlatformLinkAction {
   @override
   String get id => 'platform.agent';
   @override
-  String get title => '智能体';
+  String get title => '零号员工';
   @override
-  String get subtitle => '与智能体对话、编排专属工作流';
+  String get subtitle => '7×24 在线 AI 同事 · 对话与工作流';
   @override
   String get path => '/agent/';
   @override

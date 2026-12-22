@@ -404,6 +404,47 @@ model AuditLog {
   @@index([action, createdAt])
 }
 
+/// 个人日程：工作台「日程」插件使用，按 ownerId 隔离。
+model CalendarEvent {
+  id            String   @id @default(uuid())
+  ownerId       String
+  title         String
+  description   String   @default("")
+  location      String   @default("")
+  startAt       DateTime
+  endAt         DateTime
+  allDay        Boolean  @default(false)
+  /// 提前提醒分钟数；NULL 表示不提醒
+  remindMinutes Int?
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  @@index([ownerId, startAt])
+}
+
+/// 个人云盘条目：folder | file，按 ownerId 隔离，软删除进回收站。
+model DriveItem {
+  id        String    @id @default(uuid())
+  ownerId   String
+  /// 上级文件夹 id；NULL 表示根目录
+  parentId  String?
+  /// folder | file
+  kind      String    @default("file")
+  name      String
+  /// 文件字节数；文件夹为 0
+  size      Int       @default(0)
+  mime      String    @default("application/octet-stream")
+  /// 对象存储 key；仅文件有值，由服务端生成
+  objectKey String?
+  /// 软删除时间；NULL 表示正常。删除文件夹时整棵子树一起标记
+  deletedAt DateTime?
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+
+  @@index([ownerId, parentId, deletedAt])
+  @@index([ownerId, deletedAt])
+}
+
 /// 通话/会议记录（音视频走 LiveKit，这里只存业务状态与记录）。
 ///
 /// - kind='direct'：1 对 1 通话，绑定一个单聊会话，calleeId 是被叫；

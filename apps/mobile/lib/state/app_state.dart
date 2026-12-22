@@ -7,6 +7,8 @@ import '../core/app_messenger.dart';
 import '../core/auth_service.dart';
 import '../core/models.dart';
 import '../core/notification_service.dart';
+import '../core/rag_auth.dart';
+import '../core/rag_client.dart';
 import '../core/session_store.dart';
 import '../core/ws_client.dart';
 import '../features/call/call_controller.dart';
@@ -22,8 +24,11 @@ class AppState extends ChangeNotifier {
   final ApiClient api = ApiClient();
   final SessionStore sessionStore = SessionStore();
   final NotificationService notifications = NotificationService();
+  final RagAuth ragAuth = RagAuth();
+  late final RagClient rag;
   late final AuthService authService;
   late final WsClient wsClient;
+
   /// 音视频通话/会议状态机（RTC 引擎可替换，缺省 LiveKit）
   late final CallController call;
 
@@ -61,9 +66,14 @@ class AppState extends ChangeNotifier {
   bool _handlingUnauthorized = false;
 
   AppState() {
-    authService = AuthService(api: api, store: sessionStore);
+    authService = AuthService(api: api, store: sessionStore, ragAuth: ragAuth);
+    rag = RagClient(auth: ragAuth);
     wsClient = WsClient(onEvent: _onWsEvent, onState: _onWsState);
-    call = CallController(api: api, selfId: () => me?.id, selfName: () => me?.name);
+    call = CallController(
+      api: api,
+      selfId: () => me?.id,
+      selfName: () => me?.name,
+    );
     // 通话状态变化同样驱动全局重建（来电/通话页/聊天页按钮状态）
     call.addListener(_notify);
     api.onUnauthorized = _onUnauthorized;
@@ -91,6 +101,7 @@ class AppState extends ChangeNotifier {
     call.dispose();
     wsClient.close();
     api.close();
+    rag.close();
     authService.bridge.dispose();
     super.dispose();
   }
@@ -163,6 +174,7 @@ class AppState extends ChangeNotifier {
     await wsClient.close();
     api.cookieToken = null;
     await sessionStore.clear();
+    await ragAuth.clear();
     me = null;
     conversations = [];
     conversationsError = null;
@@ -212,8 +224,10 @@ class AppState extends ChangeNotifier {
   //  会话列表
   // ------------------------------------------------------------------ //
 
-  int get totalUnread =>
-      conversations.fold<int>(0, (sum, c) => sum + (c.unread > 0 ? c.unread : 0));
+  int get totalUnread => conversations.fold<int>(
+    0,
+    (sum, c) => sum + (c.unread > 0 ? c.unread : 0),
+  );
 
   Conversation? conversationById(String id) {
     for (final c in conversations) {
@@ -259,14 +273,11 @@ class AppState extends ChangeNotifier {
   //  在线状态 / 通知设置
   // ------------------------------------------------------------------ //
 
-  PresenceEntry presenceOf(String userId) => presence[userId] ?? PresenceEntry.offline;
+  PresenceEntry presenceOf(String userId) =>
+      presence[userId] ?? PresenceEntry.offline;
 
   Future<void> loadPresenceFor(Iterable<String> userIds) async {
-    final ids = userIds
-        .where((id) => id.isNotEmpty)
-        .toSet()
-        .take(200)
-        .toList();
+    final ids = userIds.where((id) => id.isNotEmpty).toSet().take(200).toList();
     if (ids.isEmpty) return;
     try {
       final map = await api.getPresence(ids);
@@ -349,7 +360,8 @@ class AppState extends ChangeNotifier {
     final list = _messages[conversationId];
     if (list == null) return;
     _messages[conversationId] = [
-      for (final m in list) if (m.id == next.id) next else m,
+      for (final m in list)
+        if (m.id == next.id) next else m,
     ];
     final conv = conversationById(conversationId);
     if (conv != null && conv.lastMessage?.seq == next.seq) {
@@ -364,7 +376,11 @@ class AppState extends ChangeNotifier {
     _notify();
   }
 
-  Future<bool> editMessage(String conversationId, String messageId, String text) async {
+  Future<bool> editMessage(
+    String conversationId,
+    String messageId,
+    String text,
+  ) async {
     try {
       final updated = await api.editMessage(messageId, text);
       _replaceMessage(conversationId, updated);
@@ -408,11 +424,17 @@ class AppState extends ChangeNotifier {
     }
   }
 
-  Future<void> toggleReaction(String conversationId, String messageId, String emoji) async {
+  Future<void> toggleReaction(
+    String conversationId,
+    String messageId,
+    String emoji,
+  ) async {
     final message = _findMessage(messageId);
     if (message == null) return;
     final selfId = me?.id ?? '';
-    final mine = message.reactions.any((r) => r.emoji == emoji && r.userIds.contains(selfId));
+    final mine = message.reactions.any(
+      (r) => r.emoji == emoji && r.userIds.contains(selfId),
+    );
     try {
       final reactions = await api.toggleReaction(messageId, emoji, add: !mine);
       _replaceMessage(conversationId, message.copyWith(reactions: reactions));
@@ -428,7 +450,9 @@ class AppState extends ChangeNotifier {
   Future<bool> deleteConversation(String conversationId) async {
     try {
       await api.deleteConversation(conversationId);
-      conversations = conversations.where((c) => c.id != conversationId).toList();
+      conversations = conversations
+          .where((c) => c.id != conversationId)
+          .toList();
       _messages.remove(conversationId);
       _hasMore.remove(conversationId);
       if (activeConversationId == conversationId) activeConversationId = null;
@@ -476,7 +500,10 @@ class AppState extends ChangeNotifier {
     return api.getAnnouncements(conversationId);
   }
 
-  Future<bool> markAnnouncementRead(String conversationId, String announcementId) async {
+  Future<bool> markAnnouncementRead(
+    String conversationId,
+    String announcementId,
+  ) async {
     try {
       await api.markAnnouncementRead(conversationId, announcementId);
       return true;
@@ -486,9 +513,11 @@ class AppState extends ChangeNotifier {
     }
   }
 
-  Future<List<GroupTodo>> loadGroupTodos(String conversationId) => api.getGroupTodos(conversationId);
+  Future<List<GroupTodo>> loadGroupTodos(String conversationId) =>
+      api.getGroupTodos(conversationId);
 
-  Future<List<GroupFileItem>> loadGroupFiles(String conversationId) => api.getGroupFiles(conversationId);
+  Future<List<GroupFileItem>> loadGroupFiles(String conversationId) =>
+      api.getGroupFiles(conversationId);
 
   Future<CallHistoryItem?> loadCallHistory({
     bool refresh = true,
@@ -508,10 +537,15 @@ class AppState extends ChangeNotifier {
         filter: filter,
         before: refresh ? null : callHistoryNextCursor,
       );
-      final items = (data['items'] as List? ?? const []).cast<CallHistoryItem>();
+      final items = (data['items'] as List? ?? const [])
+          .cast<CallHistoryItem>();
       callHistory = refresh ? items : [...callHistory, ...items];
-      callHistoryNextCursor = data['nextCursor'] is String ? data['nextCursor'] as String : null;
-      unseenMissedCount = data['unseenMissedCount'] is int ? data['unseenMissedCount'] as int : 0;
+      callHistoryNextCursor = data['nextCursor'] is String
+          ? data['nextCursor'] as String
+          : null;
+      unseenMissedCount = data['unseenMissedCount'] is int
+          ? data['unseenMissedCount'] as int
+          : 0;
       if (markSeen && unseenMissedCount > 0) {
         try {
           unseenMissedCount = await api.markMissedCallsSeen();
@@ -549,7 +583,8 @@ class AppState extends ChangeNotifier {
   List<Message> messagesFor(String conversationId) =>
       List.unmodifiable(_messages[conversationId] ?? const []);
 
-  bool hasMoreMessages(String conversationId) => _hasMore[conversationId] ?? false;
+  bool hasMoreMessages(String conversationId) =>
+      _hasMore[conversationId] ?? false;
 
   bool isLoadingMessages(String conversationId) =>
       _loadingMessages.contains(conversationId);
@@ -570,8 +605,9 @@ class AppState extends ChangeNotifier {
     out.sort((a, b) {
       final seqDiff = a.seq.compareTo(b.seq);
       if (seqDiff != 0) return seqDiff;
-      return (a.createdAt?.millisecondsSinceEpoch ?? 0)
-          .compareTo(b.createdAt?.millisecondsSinceEpoch ?? 0);
+      return (a.createdAt?.millisecondsSinceEpoch ?? 0).compareTo(
+        b.createdAt?.millisecondsSinceEpoch ?? 0,
+      );
     });
     return out;
   }
@@ -603,7 +639,11 @@ class AppState extends ChangeNotifier {
     _loadingMessages.add(conversationId);
     _notify();
     try {
-      final list = await api.getMessages(conversationId, beforeSeq: seq + 1, limit: 30);
+      final list = await api.getMessages(
+        conversationId,
+        beforeSeq: seq + 1,
+        limit: 30,
+      );
       final sorted = _sortedUnique(list);
       _messages[conversationId] = sorted;
       _hasMore[conversationId] = sorted.isNotEmpty && sorted.first.seq > 1;
@@ -627,7 +667,10 @@ class AppState extends ChangeNotifier {
     }
   }
 
-  Future<void> loadMessages(String conversationId, {bool refresh = false}) async {
+  Future<void> loadMessages(
+    String conversationId, {
+    bool refresh = false,
+  }) async {
     if (_loadingMessages.contains(conversationId)) return;
     _loadingMessages.add(conversationId);
     _notify();
@@ -662,10 +705,15 @@ class AppState extends ChangeNotifier {
     _loadingMessages.add(conversationId);
     _notify();
     try {
-      final older = await api.getMessages(conversationId, beforeSeq: oldestSeq, limit: 30);
+      final older = await api.getMessages(
+        conversationId,
+        beforeSeq: oldestSeq,
+        limit: 30,
+      );
       final merged = _sortedUnique([...older, ...current]);
       _messages[conversationId] = merged;
-      _hasMore[conversationId] = older.length >= 30 && (older.isNotEmpty && older.first.seq > 1);
+      _hasMore[conversationId] =
+          older.length >= 30 && (older.isNotEmpty && older.first.seq > 1);
     } catch (_) {
       // 保留现状，下次再试
     } finally {
@@ -683,7 +731,9 @@ class AppState extends ChangeNotifier {
       targetSeq = cached.last.seq;
     }
     if (targetSeq <= 0) return;
-    if (targetSeq <= conv.lastReadSeq && conv.unread == 0 && !conv.hasMention) return;
+    if (targetSeq <= conv.lastReadSeq && conv.unread == 0 && !conv.hasMention) {
+      return;
+    }
     try {
       final lastRead = await api.markRead(conversationId, targetSeq);
       conv.lastReadSeq = lastRead;
@@ -710,7 +760,9 @@ class AppState extends ChangeNotifier {
     String? fileName,
   }) async {
     String attachmentId;
-    uploadProgress = kind == 'file' && bytes.length > chunkUploadThresholdBytes ? 0 : null;
+    uploadProgress = kind == 'file' && bytes.length > chunkUploadThresholdBytes
+        ? 0
+        : null;
     _notify();
     try {
       if (kind == 'file' && bytes.length > chunkUploadThresholdBytes) {
@@ -770,7 +822,8 @@ class AppState extends ChangeNotifier {
     }
     if (me != null && message.senderId == me!.id) {
       if (message.seq > conv.lastReadSeq) conv.lastReadSeq = message.seq;
-    } else if (activeConversationId != conversationId && message.seq > oldLastSeq) {
+    } else if (activeConversationId != conversationId &&
+        message.seq > oldLastSeq) {
       conv.unread += 1;
     }
     conversations = _sortedConversations(conversations);
@@ -806,7 +859,8 @@ class AppState extends ChangeNotifier {
       _connectedOnce = true;
       // WS 重连/首连后补拉 60 秒内的未接来电（漏事件兜底）
       unawaited(call.syncIncoming());
-    } else if (next == WsConnectionState.offline && previous == WsConnectionState.connected) {
+    } else if (next == WsConnectionState.offline &&
+        previous == WsConnectionState.connected) {
       // UI 上展示重连中
     }
     _notify();
@@ -827,24 +881,35 @@ class AppState extends ChangeNotifier {
       final raw = event['message'];
       if (raw is Map) {
         final updated = Message.fromJson(Map<String, dynamic>.from(raw));
-        if (updated.id.isNotEmpty) _replaceMessage(updated.conversationId, updated);
+        if (updated.id.isNotEmpty) {
+          _replaceMessage(updated.conversationId, updated);
+        }
       }
       return;
     }
     if (type == 'message_reactions') {
-      final conversationId = event['conversationId'] is String ? event['conversationId'] as String : '';
-      final messageId = event['messageId'] is String ? event['messageId'] as String : '';
+      final conversationId = event['conversationId'] is String
+          ? event['conversationId'] as String
+          : '';
+      final messageId = event['messageId'] is String
+          ? event['messageId'] as String
+          : '';
       final existing = _findMessage(messageId);
       if (existing != null) {
         final reactions = event['reactions'] is List
             ? (event['reactions'] as List)
-                .whereType<Map>()
-                .map((e) => MessageReaction.fromJson(Map<String, dynamic>.from(e)))
-                .where((r) => r.emoji.isNotEmpty && r.userIds.isNotEmpty)
-                .toList()
+                  .whereType<Map>()
+                  .map(
+                    (e) =>
+                        MessageReaction.fromJson(Map<String, dynamic>.from(e)),
+                  )
+                  .where((r) => r.emoji.isNotEmpty && r.userIds.isNotEmpty)
+                  .toList()
             : const <MessageReaction>[];
-        _replaceMessage(conversationId.isEmpty ? existing.conversationId : conversationId,
-            existing.copyWith(reactions: reactions));
+        _replaceMessage(
+          conversationId.isEmpty ? existing.conversationId : conversationId,
+          existing.copyWith(reactions: reactions),
+        );
       }
       return;
     }
@@ -852,14 +917,20 @@ class AppState extends ChangeNotifier {
       final userId = event['userId'] is String ? event['userId'] as String : '';
       final raw = event['presence'];
       if (userId.isNotEmpty && raw is Map) {
-        presence[userId] = PresenceEntry.fromJson(Map<String, dynamic>.from(raw));
+        presence[userId] = PresenceEntry.fromJson(
+          Map<String, dynamic>.from(raw),
+        );
         _notify();
       }
       return;
     }
     if (type == 'read') {
-      final conversationId = event['conversationId'] is String ? event['conversationId'] as String : '';
-      final lastReadSeq = event['lastReadSeq'] is num ? (event['lastReadSeq'] as num).toInt() : null;
+      final conversationId = event['conversationId'] is String
+          ? event['conversationId'] as String
+          : '';
+      final lastReadSeq = event['lastReadSeq'] is num
+          ? (event['lastReadSeq'] as num).toInt()
+          : null;
       final userId = event['userId'] is String ? event['userId'] as String : '';
       final conv = conversationById(conversationId);
       if (conv != null && lastReadSeq != null && userId != me?.id) {
@@ -869,8 +940,12 @@ class AppState extends ChangeNotifier {
       return;
     }
     if (type == 'message_revoked') {
-      final conversationId = event['conversationId'] is String ? event['conversationId'] as String : '';
-      final messageId = event['messageId'] is String ? event['messageId'] as String : '';
+      final conversationId = event['conversationId'] is String
+          ? event['conversationId'] as String
+          : '';
+      final messageId = event['messageId'] is String
+          ? event['messageId'] as String
+          : '';
       final list = _messages[conversationId];
       if (list != null) {
         _messages[conversationId] = [
@@ -911,11 +986,16 @@ class AppState extends ChangeNotifier {
       return;
     }
     if (type == 'typing') {
-      final conversationId = event['conversationId'] is String ? event['conversationId'] as String : '';
+      final conversationId = event['conversationId'] is String
+          ? event['conversationId'] as String
+          : '';
       final userId = event['userId'] is String ? event['userId'] as String : '';
       final name = event['name'] is String ? event['name'] as String : '有人';
       if (conversationId.isEmpty || userId == me?.id) return;
-      _typing[conversationId] = _TypingEntry(name, DateTime.now().add(const Duration(seconds: 4)));
+      _typing[conversationId] = _TypingEntry(
+        name,
+        DateTime.now().add(const Duration(seconds: 4)),
+      );
       _typingTimers[conversationId]?.cancel();
       _typingTimers[conversationId] = Timer(const Duration(seconds: 4), () {
         _typing.remove(conversationId);
@@ -960,10 +1040,12 @@ class AppState extends ChangeNotifier {
     } else if (!isDuplicate && !isMine) {
       conv.unread += 1;
       if (!conv.muted && me != null) {
-        unawaited(notifications.showMessage(
-          title: conv.displayName,
-          body: message.preview,
-        ));
+        unawaited(
+          notifications.showMessage(
+            title: conv.displayName,
+            body: message.preview,
+          ),
+        );
       }
     }
     conversations = _sortedConversations(conversations);

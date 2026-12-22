@@ -9,24 +9,33 @@ import '../../state/app_state.dart';
 class WorkbenchContext {
   final AppState app;
   final ValueChanged<int>? onOpenTab;
+
+  /// 打开「消息」页里的「通话」子 Tab（通话已并入消息，不再是独立底部 Tab）。
+  final VoidCallback? onOpenCalls;
   final int refreshTick;
   final WorkbenchRegistry? registry;
 
   const WorkbenchContext({
     required this.app,
     this.onOpenTab,
+    this.onOpenCalls,
     this.refreshTick = 0,
     this.registry,
   });
 
   void openTab(int index) => onOpenTab?.call(index);
 
+  void openCalls() => onOpenCalls?.call();
+
   void toast(String message) => showAppToast(message);
 
   Future<bool> openPlatform(String path) async {
     final url = AppConfig.platformUrl(path);
     try {
-      final ok = await launchUrl(Uri.parse(url), mode: LaunchMode.externalApplication);
+      final ok = await launchUrl(
+        Uri.parse(url),
+        mode: LaunchMode.externalApplication,
+      );
       if (!ok) toast('无法打开链接：$url');
       return ok;
     } catch (_) {
@@ -79,10 +88,9 @@ class WorkbenchRegistry {
   }
 
   List<WorkbenchActionPlugin> actionsFor(String slot, WorkbenchContext ctx) {
-    final list = actions
-        .where((a) => a.slot == slot && a.isVisible(ctx))
-        .toList()
-      ..sort((a, b) => a.order.compareTo(b.order));
+    final list =
+        actions.where((a) => a.slot == slot && a.isVisible(ctx)).toList()
+          ..sort((a, b) => a.order.compareTo(b.order));
     return list;
   }
 }

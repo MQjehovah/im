@@ -11,14 +11,23 @@ import 'package:url_launcher/url_launcher.dart';
 import 'api_client.dart';
 import 'config.dart';
 import 'models.dart';
+import 'rag_auth.dart';
 import 'session_store.dart';
 import 'web_browser.dart';
+
+class SsoCodeExchangeResult {
+  final String idToken;
+  final String? refreshToken;
+
+  const SsoCodeExchangeResult({required this.idToken, this.refreshToken});
+}
 
 /// 原生端通过 MethodChannel 把 OIDC 回调 URI 回传给 Flutter。
 class AuthCallbackBridge {
   static const MethodChannel _channel = MethodChannel('im/mobile_auth');
 
-  final StreamController<String> _controller = StreamController<String>.broadcast();
+  final StreamController<String> _controller =
+      StreamController<String>.broadcast();
   bool _initialized = false;
 
   void init() {
@@ -57,12 +66,28 @@ class AuthService {
   final ApiClient api;
   final SessionStore store;
   final AuthCallbackBridge bridge;
+  final RagAuth? ragAuth;
 
   AuthService({
     required this.api,
     required this.store,
     AuthCallbackBridge? bridge,
+    this.ragAuth,
   }) : bridge = bridge ?? AuthCallbackBridge();
+
+  /// 登录换到 id_token 后顺带换取访问 RAG 笔记的 gateway token；失败不阻断 IM 登录。
+  Future<void> _acceptRagLogin(SsoCodeExchangeResult tokens) async {
+    final auth = ragAuth;
+    if (auth == null) return;
+    try {
+      await auth.acceptLogin(
+        idToken: tokens.idToken,
+        refreshToken: tokens.refreshToken,
+      );
+    } catch (_) {
+      // 笔记凭证可稍后通过 refresh_token 续期；当前先保证 IM 正常进入
+    }
+  }
 
   /// 已存会话恢复：token 有效返回 Me，401 自动清理；网络异常向上抛。
   Future<Me?> restoreSession() async {
@@ -99,7 +124,8 @@ class AuthService {
     if (!kIsWeb) return null;
     final uri = currentWebUri();
     final params = uri.queryParameters;
-    final hasCallback = params.containsKey('code') ||
+    final hasCallback =
+        params.containsKey('code') ||
         params.containsKey('error') ||
         params.containsKey('state');
     if (!hasCallback) return null;
@@ -137,12 +163,13 @@ class AuthService {
       throw const ApiException(400, '登录状态已失效，请重新登录');
     }
 
-    final idToken = await _exchangeCode(
+    final tokens = await _exchangeCode(
       code: code,
       verifier: verifier,
       redirectUri: redirectUri,
     );
-    await api.exchangeDesktopIdToken(idToken);
+    await api.exchangeDesktopIdToken(tokens.idToken);
+    await _acceptRagLogin(tokens);
     if (!kIsWeb) {
       final sessionToken = api.cookieToken;
       if (sessionToken != null && sessionToken.isNotEmpty) {
@@ -155,8 +182,9 @@ class AuthService {
   /// Web 端发起登录：把 PKCE 事务存入 sessionStorage 后整页跳转 SSO 授权地址。
   Future<Me> _loginWeb() {
     final verifier = _randomBase64Url(32);
-    final challenge = base64UrlEncode(sha256.convert(utf8.encode(verifier)).bytes)
-        .replaceAll('=', '');
+    final challenge = base64UrlEncode(
+      sha256.convert(utf8.encode(verifier)).bytes,
+    ).replaceAll('=', '');
     final state = _randomBase64Url(16);
     final nonce = _randomBase64Url(16);
     final redirectUri = AppConfig.oidcRedirectUri;
@@ -169,18 +197,19 @@ class AuthService {
         'redirectUri': redirectUri,
       }),
     );
-    final authorizeUri = Uri.parse('${AppConfig.normalizedIssuer}/authorize').replace(
-      queryParameters: {
-        'response_type': 'code',
-        'client_id': AppConfig.ssoClientId,
-        'redirect_uri': redirectUri,
-        'scope': AppConfig.oidcScope,
-        'state': state,
-        'nonce': nonce,
-        'code_challenge': challenge,
-        'code_challenge_method': 'S256',
-      },
-    );
+    final authorizeUri = Uri.parse('${AppConfig.normalizedIssuer}/authorize')
+        .replace(
+          queryParameters: {
+            'response_type': 'code',
+            'client_id': AppConfig.ssoClientId,
+            'redirect_uri': redirectUri,
+            'scope': AppConfig.oidcScope,
+            'state': state,
+            'nonce': nonce,
+            'code_challenge': challenge,
+            'code_challenge_method': 'S256',
+          },
+        );
     navigateWebTo(authorizeUri.toString());
     return Completer<Me>().future;
   }
@@ -192,26 +221,31 @@ class AuthService {
     await bridge.takeInitialLink();
 
     final verifier = _randomBase64Url(32);
-    final challenge = base64UrlEncode(sha256.convert(utf8.encode(verifier)).bytes)
-        .replaceAll('=', '');
+    final challenge = base64UrlEncode(
+      sha256.convert(utf8.encode(verifier)).bytes,
+    ).replaceAll('=', '');
     final state = _randomBase64Url(16);
     final nonce = _randomBase64Url(16);
     final redirectUri = AppConfig.oidcRedirectUri;
 
-    final authorizeUri = Uri.parse('${AppConfig.normalizedIssuer}/authorize').replace(
-      queryParameters: {
-        'response_type': 'code',
-        'client_id': AppConfig.ssoClientId,
-        'redirect_uri': redirectUri,
-        'scope': AppConfig.oidcScope,
-        'state': state,
-        'nonce': nonce,
-        'code_challenge': challenge,
-        'code_challenge_method': 'S256',
-      },
-    );
+    final authorizeUri = Uri.parse('${AppConfig.normalizedIssuer}/authorize')
+        .replace(
+          queryParameters: {
+            'response_type': 'code',
+            'client_id': AppConfig.ssoClientId,
+            'redirect_uri': redirectUri,
+            'scope': AppConfig.oidcScope,
+            'state': state,
+            'nonce': nonce,
+            'code_challenge': challenge,
+            'code_challenge_method': 'S256',
+          },
+        );
 
-    final launched = await launchUrl(authorizeUri, mode: LaunchMode.externalApplication);
+    final launched = await launchUrl(
+      authorizeUri,
+      mode: LaunchMode.externalApplication,
+    );
     if (!launched) {
       throw const ApiException(0, '无法打开系统浏览器完成登录');
     }
@@ -239,13 +273,14 @@ class AuthService {
       throw const ApiException(400, '登录未返回授权码，请重试');
     }
 
-    final idToken = await _exchangeCode(
+    final tokens = await _exchangeCode(
       code: code,
       verifier: verifier,
       redirectUri: redirectUri,
     );
 
-    await api.exchangeDesktopIdToken(idToken);
+    await api.exchangeDesktopIdToken(tokens.idToken);
+    await _acceptRagLogin(tokens);
     final sessionToken = api.cookieToken;
     if (sessionToken == null || sessionToken.isEmpty) {
       throw const ApiException(401, '登录凭证无效或已过期，请重试');
@@ -254,7 +289,7 @@ class AuthService {
     return api.me();
   }
 
-  Future<String> _exchangeCode({
+  Future<SsoCodeExchangeResult> _exchangeCode({
     required String code,
     required String verifier,
     required String redirectUri,
@@ -292,16 +327,26 @@ class AuthService {
       body = null;
     }
     if (response.statusCode < 200 || response.statusCode >= 300) {
-      final detail = body is Map ? (body['error_description'] ?? body['error']) : null;
+      final detail = body is Map
+          ? (body['error_description'] ?? body['error'])
+          : null;
       throw ApiException(
         response.statusCode,
-        detail is String && detail.isNotEmpty ? 'SSO 登录失败：$detail' : 'SSO 登录失败（${response.statusCode}）',
+        detail is String && detail.isNotEmpty
+            ? 'SSO 登录失败：$detail'
+            : 'SSO 登录失败（${response.statusCode}）',
       );
     }
-    if (body is! Map || body['id_token'] is! String || (body['id_token'] as String).isEmpty) {
+    if (body is! Map ||
+        body['id_token'] is! String ||
+        (body['id_token'] as String).isEmpty) {
       throw const ApiException(400, 'SSO 返回缺少 id_token');
     }
-    return body['id_token'] as String;
+    final refresh = body['refresh_token'];
+    return SsoCodeExchangeResult(
+      idToken: body['id_token'] as String,
+      refreshToken: refresh is String && refresh.isNotEmpty ? refresh : null,
+    );
   }
 
   bool _isRedirectCallback(String raw, String redirectUri) {

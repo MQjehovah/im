@@ -18,7 +18,10 @@ class CallsPage extends StatefulWidget {
   /// 作为首页 Tab 时仅在被选中时加载并清零未接角标；作为独立页面打开时默认 true。
   final bool active;
 
-  const CallsPage({super.key, this.active = true});
+  /// 嵌入「消息」页时隐藏自己的 AppBar，只渲染筛选条与列表。
+  final bool embedded;
+
+  const CallsPage({super.key, this.active = true, this.embedded = false});
 
   @override
   State<CallsPage> createState() => _CallsPageState();
@@ -63,7 +66,12 @@ class _CallsPageState extends State<CallsPage> {
 
   Future<void> _callback(CallHistoryItem item) async {
     final app = _app;
-    if (app == null || item.isMeeting || item.conversationId == null || _callingId != null) return;
+    if (app == null ||
+        item.isMeeting ||
+        item.conversationId == null ||
+        _callingId != null) {
+      return;
+    }
     setState(() => _callingId = item.id);
     try {
       await app.call.startDirectCall(item.conversationId!, item.mode);
@@ -94,7 +102,10 @@ class _CallsPageState extends State<CallsPage> {
             const Divider(height: 1),
             for (final preset in kQuickReplyPresets)
               ListTile(
-                title: Text(preset.$1, style: const TextStyle(fontWeight: FontWeight.w600)),
+                title: Text(
+                  preset.$1,
+                  style: const TextStyle(fontWeight: FontWeight.w600),
+                ),
                 subtitle: Text(preset.$2),
                 trailing: const Icon(Icons.chevron_right_rounded, size: 18),
                 onTap: () => Navigator.of(sheetContext).pop(preset.$2),
@@ -107,10 +118,8 @@ class _CallsPageState extends State<CallsPage> {
     if (text == null || !mounted) return;
     await Navigator.of(context).push(
       MaterialPageRoute<void>(
-        builder: (_) => ChatPage(
-          conversationId: item.conversationId!,
-          initialDraft: text,
-        ),
+        builder: (_) =>
+            ChatPage(conversationId: item.conversationId!, initialDraft: text),
       ),
     );
   }
@@ -119,6 +128,58 @@ class _CallsPageState extends State<CallsPage> {
   Widget build(BuildContext context) {
     final app = AppScope.of(context);
     final items = app.callHistory;
+    final content = Column(
+      children: [
+        Container(
+          decoration: BoxDecoration(
+            color: AppColors.surface,
+            border: widget.embedded
+                ? const Border(
+                    bottom: BorderSide(color: AppColors.borderWeak, width: 0.6),
+                  )
+                : null,
+          ),
+          padding: EdgeInsets.fromLTRB(14, widget.embedded ? 8 : 2, 14, 10),
+          child: Row(
+            children: [
+              _CallsTab(
+                label: '全部',
+                selected: _filter == 'all',
+                onTap: () => _chooseFilter('all'),
+              ),
+              const SizedBox(width: 8),
+              _CallsTab(
+                label: '未接',
+                selected: _filter == 'missed',
+                badge: app.unseenMissedCount,
+                onTap: () => _chooseFilter('missed'),
+              ),
+              if (widget.embedded) ...[
+                const Spacer(),
+                Text(
+                  app.unseenMissedCount > 0
+                      ? '${app.unseenMissedCount} 条未接来电'
+                      : '通话与会议记录',
+                  style: const TextStyle(
+                    fontSize: 11.5,
+                    color: AppColors.textQuaternary,
+                  ),
+                ),
+              ],
+            ],
+          ),
+        ),
+        if (app.callHistoryError != null && items.isNotEmpty)
+          AppErrorBanner(message: app.callHistoryError!, onRetry: _reload),
+        Expanded(
+          child: RefreshIndicator(
+            onRefresh: _reload,
+            child: _buildBody(app, items),
+          ),
+        ),
+      ],
+    );
+    if (widget.embedded) return content;
     return Scaffold(
       appBar: AppBar(
         title: const Text('通话'),
@@ -131,38 +192,7 @@ class _CallsPageState extends State<CallsPage> {
           const SizedBox(width: 4),
         ],
       ),
-      body: Column(
-        children: [
-          Container(
-            color: AppColors.surface,
-            padding: const EdgeInsets.fromLTRB(14, 2, 14, 10),
-            child: Row(
-              children: [
-                _CallsTab(
-                  label: '全部',
-                  selected: _filter == 'all',
-                  onTap: () => _chooseFilter('all'),
-                ),
-                const SizedBox(width: 8),
-                _CallsTab(
-                  label: '未接',
-                  selected: _filter == 'missed',
-                  badge: app.unseenMissedCount,
-                  onTap: () => _chooseFilter('missed'),
-                ),
-              ],
-            ),
-          ),
-          if (app.callHistoryError != null && items.isNotEmpty)
-            AppErrorBanner(message: app.callHistoryError!, onRetry: _reload),
-          Expanded(
-            child: RefreshIndicator(
-              onRefresh: _reload,
-              child: _buildBody(app, items),
-            ),
-          ),
-        ],
-      ),
+      body: content,
     );
   }
 
@@ -187,7 +217,9 @@ class _CallsPageState extends State<CallsPage> {
             )
           else
             AppEmpty(
-              icon: _filter == 'missed' ? Icons.phone_missed_rounded : Icons.call_outlined,
+              icon: _filter == 'missed'
+                  ? Icons.phone_missed_rounded
+                  : Icons.call_outlined,
               title: _filter == 'missed' ? '没有未接来电' : '还没有通话记录',
               subtitle: _filter == 'missed'
                   ? '错过或未接听的来电会显示在这里'
@@ -212,7 +244,11 @@ class _CallsPageState extends State<CallsPage> {
                   color: AppColors.accentSoft,
                   borderRadius: BorderRadius.circular(12),
                 ),
-                child: const Icon(Icons.groups_2_outlined, color: AppColors.accent, size: 22),
+                child: const Icon(
+                  Icons.groups_2_outlined,
+                  color: AppColors.accent,
+                  size: 22,
+                ),
               )
             : UserAvatar(
                 name: item.peerName,
@@ -222,10 +258,11 @@ class _CallsPageState extends State<CallsPage> {
         return InkWell(
           onTap: isDirect && item.conversationId != null
               ? () => Navigator.of(context).push(
-                    MaterialPageRoute<void>(
-                      builder: (_) => ChatPage(conversationId: item.conversationId!),
-                    ),
-                  )
+                  MaterialPageRoute<void>(
+                    builder: (_) =>
+                        ChatPage(conversationId: item.conversationId!),
+                  ),
+                )
               : null,
           child: Padding(
             padding: const EdgeInsets.fromLTRB(14, 10, 10, 10),
@@ -266,13 +303,18 @@ class _CallsPageState extends State<CallsPage> {
                               style: TextStyle(
                                 fontSize: 15,
                                 fontWeight: FontWeight.w600,
-                                color: item.missed ? AppColors.danger : AppColors.text,
+                                color: item.missed
+                                    ? AppColors.danger
+                                    : AppColors.text,
                               ),
                             ),
                           ),
                           Text(
                             formatConversationTime(item.createdAt),
-                            style: const TextStyle(fontSize: 11, color: AppColors.textQuaternary),
+                            style: const TextStyle(
+                              fontSize: 11,
+                              color: AppColors.textQuaternary,
+                            ),
                           ),
                         ],
                       ),
@@ -283,10 +325,12 @@ class _CallsPageState extends State<CallsPage> {
                             item.mode == 'video'
                                 ? Icons.videocam_outlined
                                 : (item.direction == 'outgoing'
-                                    ? Icons.call_made_rounded
-                                    : Icons.call_received_rounded),
+                                      ? Icons.call_made_rounded
+                                      : Icons.call_received_rounded),
                             size: 14,
-                            color: item.missed ? AppColors.danger : AppColors.textTertiary,
+                            color: item.missed
+                                ? AppColors.danger
+                                : AppColors.textTertiary,
                           ),
                           const SizedBox(width: 5),
                           Expanded(
@@ -296,7 +340,9 @@ class _CallsPageState extends State<CallsPage> {
                               overflow: TextOverflow.ellipsis,
                               style: TextStyle(
                                 fontSize: 12.5,
-                                color: item.missed ? AppColors.danger : AppColors.textTertiary,
+                                color: item.missed
+                                    ? AppColors.danger
+                                    : AppColors.textTertiary,
                               ),
                             ),
                           ),
@@ -308,7 +354,9 @@ class _CallsPageState extends State<CallsPage> {
                 if (isDirect && item.conversationId != null) ...[
                   IconButton(
                     tooltip: '回拨',
-                    onPressed: _callingId == item.id ? null : () => _callback(item),
+                    onPressed: _callingId == item.id
+                        ? null
+                        : () => _callback(item),
                     icon: _callingId == item.id
                         ? const SizedBox(
                             width: 18,
@@ -316,7 +364,9 @@ class _CallsPageState extends State<CallsPage> {
                             child: CircularProgressIndicator(strokeWidth: 2),
                           )
                         : Icon(
-                            item.mode == 'video' ? Icons.videocam_outlined : Icons.call_outlined,
+                            item.mode == 'video'
+                                ? Icons.videocam_outlined
+                                : Icons.call_outlined,
                             size: 21,
                             color: AppColors.accent,
                           ),
@@ -324,8 +374,11 @@ class _CallsPageState extends State<CallsPage> {
                   IconButton(
                     tooltip: '快捷回复',
                     onPressed: () => _quickReply(item),
-                    icon: const Icon(Icons.chat_bubble_outline_rounded,
-                        size: 19, color: AppColors.textTertiary),
+                    icon: const Icon(
+                      Icons.chat_bubble_outline_rounded,
+                      size: 19,
+                      color: AppColors.textTertiary,
+                    ),
                   ),
                 ],
               ],
@@ -361,7 +414,9 @@ class _CallsTab extends StatelessWidget {
         decoration: BoxDecoration(
           color: selected ? AppColors.accentSoft : AppColors.surfaceSubtle,
           borderRadius: BorderRadius.circular(20),
-          border: Border.all(color: selected ? AppColors.accentBorder : AppColors.borderWeak),
+          border: Border.all(
+            color: selected ? AppColors.accentBorder : AppColors.borderWeak,
+          ),
         ),
         child: Row(
           mainAxisSize: MainAxisSize.min,
@@ -386,7 +441,11 @@ class _CallsTab extends StatelessWidget {
                 alignment: Alignment.center,
                 child: Text(
                   badge > 99 ? '99+' : '$badge',
-                  style: const TextStyle(fontSize: 10, color: Colors.white, fontWeight: FontWeight.w700),
+                  style: const TextStyle(
+                    fontSize: 10,
+                    color: Colors.white,
+                    fontWeight: FontWeight.w700,
+                  ),
                 ),
               ),
             ],

@@ -14,7 +14,10 @@ import '../search/search_page.dart';
 import 'chat_page.dart';
 
 class ConversationsPage extends StatefulWidget {
-  const ConversationsPage({super.key});
+  /// 嵌入「消息」页时隐藏标题栏，只渲染搜索、筛选与会话列表。
+  final bool embedded;
+
+  const ConversationsPage({super.key, this.embedded = false});
 
   @override
   State<ConversationsPage> createState() => _ConversationsPageState();
@@ -32,9 +35,9 @@ class _ConversationsPageState extends State<ConversationsPage> {
   }
 
   Future<void> _openSearch() async {
-    await Navigator.of(context).push(
-      MaterialPageRoute<void>(builder: (_) => const SearchPage()),
-    );
+    await Navigator.of(
+      context,
+    ).push(MaterialPageRoute<void>(builder: (_) => const SearchPage()));
   }
 
   Future<void> _openMeetingDialog(AppState state) async {
@@ -54,7 +57,10 @@ class _ConversationsPageState extends State<ConversationsPage> {
                 children: [
                   const Text(
                     '最多 100 人，进入后默认静音、不开摄像头',
-                    style: TextStyle(fontSize: 12, color: AppColors.textTertiary),
+                    style: TextStyle(
+                      fontSize: 12,
+                      color: AppColors.textTertiary,
+                    ),
                   ),
                   const SizedBox(height: 14),
                   TextField(
@@ -79,10 +85,14 @@ class _ConversationsPageState extends State<ConversationsPage> {
                       for (final group in groups)
                         DropdownMenuItem<String?>(
                           value: group.id,
-                          child: Text(group.displayName, overflow: TextOverflow.ellipsis),
+                          child: Text(
+                            group.displayName,
+                            overflow: TextOverflow.ellipsis,
+                          ),
                         ),
                     ],
-                    onChanged: (value) => setLocalState(() => targetGroupId = value),
+                    onChanged: (value) =>
+                        setLocalState(() => targetGroupId = value),
                   ),
                 ],
               ),
@@ -114,7 +124,10 @@ class _ConversationsPageState extends State<ConversationsPage> {
     titleController.dispose();
   }
 
-  Future<void> _showConversationActions(AppState state, Conversation conv) async {
+  Future<void> _showConversationActions(
+    AppState state,
+    Conversation conv,
+  ) async {
     await showModalBottomSheet<void>(
       context: context,
       builder: (sheetContext) => SafeArea(
@@ -126,14 +139,21 @@ class _ConversationsPageState extends State<ConversationsPage> {
               padding: const EdgeInsets.fromLTRB(18, 0, 18, 8),
               child: Row(
                 children: [
-                  UserAvatar(name: conv.displayName, seed: conv.peer?.id ?? conv.id, size: 36),
+                  UserAvatar(
+                    name: conv.displayName,
+                    seed: conv.peer?.id ?? conv.id,
+                    size: 36,
+                  ),
                   const SizedBox(width: 10),
                   Expanded(
                     child: Text(
                       conv.displayName,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
+                      style: const TextStyle(
+                        fontSize: 15,
+                        fontWeight: FontWeight.w700,
+                      ),
                     ),
                   ),
                 ],
@@ -141,15 +161,22 @@ class _ConversationsPageState extends State<ConversationsPage> {
             ),
             const Divider(height: 1),
             _ActionTile(
-              icon: conv.pinned ? Icons.push_pin_rounded : Icons.push_pin_outlined,
+              icon: conv.pinned
+                  ? Icons.push_pin_rounded
+                  : Icons.push_pin_outlined,
               title: conv.pinned ? '取消置顶' : '置顶会话',
               onTap: () async {
                 Navigator.of(sheetContext).pop();
-                await state.updateConversationPrefs(conv.id, pinned: !conv.pinned);
+                await state.updateConversationPrefs(
+                  conv.id,
+                  pinned: !conv.pinned,
+                );
               },
             ),
             _ActionTile(
-              icon: conv.muted ? Icons.notifications_active_outlined : Icons.notifications_off_outlined,
+              icon: conv.muted
+                  ? Icons.notifications_active_outlined
+                  : Icons.notifications_off_outlined,
               title: conv.muted ? '关闭免打扰' : '消息免打扰',
               onTap: () async {
                 Navigator.of(sheetContext).pop();
@@ -157,11 +184,16 @@ class _ConversationsPageState extends State<ConversationsPage> {
               },
             ),
             _ActionTile(
-              icon: conv.marked ? Icons.mark_email_read_outlined : Icons.mark_email_unread_outlined,
+              icon: conv.marked
+                  ? Icons.mark_email_read_outlined
+                  : Icons.mark_email_unread_outlined,
               title: conv.marked ? '取消未读标记' : '标记为未读',
               onTap: () async {
                 Navigator.of(sheetContext).pop();
-                await state.updateConversationPrefs(conv.id, markUnread: !conv.marked);
+                await state.updateConversationPrefs(
+                  conv.id,
+                  markUnread: !conv.marked,
+                );
               },
             ),
             _ActionTile(
@@ -181,7 +213,9 @@ class _ConversationsPageState extends State<ConversationsPage> {
                         child: const Text('取消'),
                       ),
                       FilledButton(
-                        style: FilledButton.styleFrom(backgroundColor: AppColors.danger),
+                        style: FilledButton.styleFrom(
+                          backgroundColor: AppColors.danger,
+                        ),
                         onPressed: () => Navigator.of(ctx).pop(true),
                         child: const Text('删除'),
                       ),
@@ -212,7 +246,10 @@ class _ConversationsPageState extends State<ConversationsPage> {
               padding: EdgeInsets.fromLTRB(18, 0, 18, 8),
               child: Align(
                 alignment: Alignment.centerLeft,
-                child: Text('消息免打扰', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
+                child: Text(
+                  '消息免打扰',
+                  style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
+                ),
               ),
             ),
             const Divider(height: 1),
@@ -224,13 +261,20 @@ class _ConversationsPageState extends State<ConversationsPage> {
             ])
               ListTile(
                 leading: Icon(
-                  item.$1 == 'off' ? Icons.notifications_active_outlined : Icons.notifications_off_outlined,
+                  item.$1 == 'off'
+                      ? Icons.notifications_active_outlined
+                      : Icons.notifications_off_outlined,
                   color: AppColors.textTertiary,
                 ),
                 title: Text(item.$2),
-                trailing: (!conv.muted && item.$1 == 'off') ||
+                trailing:
+                    (!conv.muted && item.$1 == 'off') ||
                         (conv.muted && item.$1 != 'off' && item.$1 == 'forever')
-                    ? const Icon(Icons.check_rounded, color: AppColors.accent, size: 18)
+                    ? const Icon(
+                        Icons.check_rounded,
+                        color: AppColors.accent,
+                        size: 18,
+                      )
                     : null,
                 onTap: () async {
                   Navigator.of(sheetContext).pop();
@@ -248,20 +292,27 @@ class _ConversationsPageState extends State<ConversationsPage> {
   Widget build(BuildContext context) {
     final state = AppScope.of(context);
     final list = _filtered(state.conversations);
-    return Scaffold(
-      body: Column(
-        children: [
-          Container(
-            decoration: const BoxDecoration(
-              color: AppColors.surface,
-              border: Border(bottom: BorderSide(color: AppColors.borderWeak, width: 0.6)),
+    final body = Column(
+      children: [
+        Container(
+          decoration: BoxDecoration(
+            color: AppColors.surface,
+            border: const Border(
+              bottom: BorderSide(color: AppColors.borderWeak, width: 0.6),
             ),
-            child: SafeArea(
-              bottom: false,
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(16, 10, 8, 8),
-                child: Column(
-                  children: [
+          ),
+          child: SafeArea(
+            bottom: false,
+            child: Padding(
+              padding: EdgeInsets.fromLTRB(
+                widget.embedded ? 14 : 16,
+                widget.embedded ? 8 : 10,
+                widget.embedded ? 14 : 8,
+                8,
+              ),
+              child: Column(
+                children: [
+                  if (!widget.embedded) ...[
                     Row(
                       children: [
                         const Text(
@@ -283,84 +334,96 @@ class _ConversationsPageState extends State<ConversationsPage> {
                         ),
                         IconButton(
                           tooltip: '刷新',
-                          onPressed: state.loadingConversations ? null : () => state.loadConversations(),
+                          onPressed: state.loadingConversations
+                              ? null
+                              : () => state.loadConversations(),
                           icon: const Icon(Icons.refresh_rounded),
                         ),
                       ],
                     ),
                     const SizedBox(height: 4),
-                    Padding(
-                      padding: const EdgeInsets.only(right: 8),
-                      child: InkWell(
+                  ],
+                  InkWell(
+                    borderRadius: BorderRadius.circular(AppRadius.md),
+                    onTap: _openSearch,
+                    child: Container(
+                      height: 40,
+                      padding: const EdgeInsets.symmetric(horizontal: 12),
+                      decoration: BoxDecoration(
+                        color: AppColors.inputFill,
                         borderRadius: BorderRadius.circular(AppRadius.md),
-                        onTap: _openSearch,
-                        child: Container(
-                          height: 40,
-                          padding: const EdgeInsets.symmetric(horizontal: 12),
-                          decoration: BoxDecoration(
-                            color: AppColors.inputFill,
-                            borderRadius: BorderRadius.circular(AppRadius.md),
-                          ),
-                          child: const Row(
-                            children: [
-                              Icon(Icons.search_rounded, size: 19, color: AppColors.textTertiary),
-                              SizedBox(width: 8),
-                              Text(
-                                '搜索消息或附件',
-                                style: TextStyle(fontSize: 13.5, color: AppColors.textQuaternary),
-                              ),
-                            ],
-                          ),
-                        ),
                       ),
-                    ),
-                    const SizedBox(height: 8),
-                    SizedBox(
-                      height: 32,
-                      child: ListView(
-                        scrollDirection: Axis.horizontal,
-                        padding: const EdgeInsets.only(right: 8),
+                      child: const Row(
                         children: [
-                          _FilterPill(
-                            label: '全部',
-                            selected: _filter == 'all',
-                            onTap: () => setState(() => _filter = 'all'),
+                          Icon(
+                            Icons.search_rounded,
+                            size: 19,
+                            color: AppColors.textTertiary,
                           ),
-                          _FilterPill(
-                            label: '未读',
-                            selected: _filter == 'unread',
-                            onTap: () => setState(() => _filter = 'unread'),
-                          ),
-                          _FilterPill(
-                            label: '@我',
-                            selected: _filter == 'mention',
-                            onTap: () => setState(() => _filter = 'mention'),
+                          SizedBox(width: 8),
+                          Text(
+                            '搜索消息或附件',
+                            style: TextStyle(
+                              fontSize: 13.5,
+                              color: AppColors.textQuaternary,
+                            ),
                           ),
                         ],
                       ),
                     ),
-                  ],
-                ),
+                  ),
+                  const SizedBox(height: 8),
+                  SizedBox(
+                    height: 32,
+                    child: ListView(
+                      scrollDirection: Axis.horizontal,
+                      padding: const EdgeInsets.only(right: 8),
+                      children: [
+                        _FilterPill(
+                          label: '全部',
+                          selected: _filter == 'all',
+                          onTap: () => setState(() => _filter = 'all'),
+                        ),
+                        _FilterPill(
+                          label: '未读',
+                          selected: _filter == 'unread',
+                          onTap: () => setState(() => _filter = 'unread'),
+                        ),
+                        _FilterPill(
+                          label: '@我',
+                          selected: _filter == 'mention',
+                          onTap: () => setState(() => _filter = 'mention'),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
               ),
             ),
           ),
-          if (state.conversationsError != null && state.conversations.isNotEmpty)
-            AppErrorBanner(
-              message: state.conversationsError!,
-              onRetry: () => state.loadConversations(),
-            ),
-          Expanded(
-            child: RefreshIndicator(
-              onRefresh: state.loadConversations,
-              child: _buildBody(context, state, list),
-            ),
+        ),
+        if (state.conversationsError != null && state.conversations.isNotEmpty)
+          AppErrorBanner(
+            message: state.conversationsError!,
+            onRetry: () => state.loadConversations(),
           ),
-        ],
-      ),
+        Expanded(
+          child: RefreshIndicator(
+            onRefresh: state.loadConversations,
+            child: _buildBody(context, state, list),
+          ),
+        ),
+      ],
     );
+    if (widget.embedded) return body;
+    return Scaffold(body: body);
   }
 
-  Widget _buildBody(BuildContext context, AppState state, List<Conversation> list) {
+  Widget _buildBody(
+    BuildContext context,
+    AppState state,
+    List<Conversation> list,
+  ) {
     if (list.isEmpty && state.loadingConversations) {
       return const AppSkeletonList(rows: 7);
     }
@@ -443,7 +506,11 @@ class _ConnectionChip extends StatelessWidget {
           const SizedBox(width: 4),
           Text(
             label,
-            style: TextStyle(fontSize: 10.5, color: color, fontWeight: FontWeight.w600),
+            style: TextStyle(
+              fontSize: 10.5,
+              color: color,
+              fontWeight: FontWeight.w600,
+            ),
           ),
         ],
       ),
@@ -456,7 +523,11 @@ class _FilterPill extends StatelessWidget {
   final bool selected;
   final VoidCallback onTap;
 
-  const _FilterPill({required this.label, required this.selected, required this.onTap});
+  const _FilterPill({
+    required this.label,
+    required this.selected,
+    required this.onTap,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -508,7 +579,10 @@ class _ActionTile extends StatelessWidget {
       dense: true,
       visualDensity: VisualDensity.compact,
       leading: Icon(icon, size: 21, color: color ?? AppColors.textSecondary),
-      title: Text(title, style: TextStyle(fontSize: 14.5, color: color ?? AppColors.text)),
+      title: Text(
+        title,
+        style: TextStyle(fontSize: 14.5, color: color ?? AppColors.text),
+      ),
       onTap: onTap,
     );
   }
@@ -560,7 +634,10 @@ class _ConversationTile extends StatelessWidget {
                       right: -2,
                       top: -2,
                       child: Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 5,
+                          vertical: 1,
+                        ),
                         decoration: BoxDecoration(
                           color: AppColors.danger,
                           borderRadius: BorderRadius.circular(10),
@@ -589,12 +666,20 @@ class _ConversationTile extends StatelessWidget {
                         if (conversation.pinned)
                           const Padding(
                             padding: EdgeInsets.only(right: 3),
-                            child: Icon(Icons.push_pin_rounded, size: 12, color: AppColors.textTertiary),
+                            child: Icon(
+                              Icons.push_pin_rounded,
+                              size: 12,
+                              color: AppColors.textTertiary,
+                            ),
                           ),
                         if (conversation.isGroup)
                           const Padding(
                             padding: EdgeInsets.only(right: 4),
-                            child: Icon(Icons.group_rounded, size: 14, color: AppColors.textTertiary),
+                            child: Icon(
+                              Icons.group_rounded,
+                              size: 14,
+                              color: AppColors.textTertiary,
+                            ),
                           ),
                         Expanded(
                           child: Text(
@@ -611,7 +696,10 @@ class _ConversationTile extends StatelessWidget {
                         const SizedBox(width: 8),
                         Text(
                           formatConversationTime(conversation.lastActivity),
-                          style: const TextStyle(fontSize: 11, color: AppColors.textQuaternary),
+                          style: const TextStyle(
+                            fontSize: 11,
+                            color: AppColors.textQuaternary,
+                          ),
                         ),
                       ],
                     ),
@@ -646,7 +734,10 @@ class _ConversationTile extends StatelessWidget {
                         if (conversation.unread > 0)
                           Container(
                             constraints: const BoxConstraints(minWidth: 20),
-                            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 6,
+                              vertical: 2,
+                            ),
                             decoration: BoxDecoration(
                               color: conversation.muted
                                   ? AppColors.textQuaternary
@@ -655,7 +746,9 @@ class _ConversationTile extends StatelessWidget {
                             ),
                             alignment: Alignment.center,
                             child: Text(
-                              conversation.unread > 99 ? '99+' : '${conversation.unread}',
+                              conversation.unread > 99
+                                  ? '99+'
+                                  : '${conversation.unread}',
                               style: const TextStyle(
                                 color: Colors.white,
                                 fontSize: 11,

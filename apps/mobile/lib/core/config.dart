@@ -35,6 +35,25 @@ class AppConfig {
     return '$origin$p';
   }
 
+  static const String _ragBaseEnv = String.fromEnvironment(
+    'IM_RAG_BASE',
+    defaultValue: '',
+  );
+
+  /// 笔记复用 RAG 系统的现有接口：Web 端走同源 `/rag`（本地调试由代理转发），原生端走线上地址。
+  static String get ragBase {
+    if (_ragBaseEnv.isNotEmpty) {
+      return _ragBaseEnv.replaceAll(RegExp(r'/+$'), '');
+    }
+    if (kIsWeb) return '${Uri.base.origin}/rag';
+    return 'https://ai.xzrobot.com/rag';
+  }
+
+  static String ragUrl(String path) {
+    final p = path.startsWith('/') ? path : '/$path';
+    return '$ragBase$p';
+  }
+
   static const String ssoIssuer = String.fromEnvironment(
     'IM_SSO_ISSUER',
     defaultValue: 'https://auth.xzrobot.com',
@@ -70,7 +89,8 @@ class AppConfig {
 
   static String get normalizedApiBase => apiBase.replaceAll(RegExp(r'/+$'), '');
 
-  static String get normalizedIssuer => ssoIssuer.replaceAll(RegExp(r'/+$'), '');
+  static String get normalizedIssuer =>
+      ssoIssuer.replaceAll(RegExp(r'/+$'), '');
 
   static String apiUrl(String path) {
     final p = path.startsWith('/') ? path : '/$path';

@@ -2,10 +2,9 @@ import 'package:flutter/material.dart';
 
 import '../../app.dart';
 import '../../theme/app_theme.dart';
-import '../calls/calls_page.dart';
-import '../chat/conversations_page.dart';
 import '../contacts/contacts_page.dart';
 import '../me/me_page.dart';
+import '../messages/messages_page.dart';
 import '../workbench/workbench_page.dart';
 
 class HomePage extends StatefulWidget {
@@ -17,26 +16,49 @@ class HomePage extends StatefulWidget {
 
 class _HomePageState extends State<HomePage> {
   int _index = 0;
+  final GlobalKey<MessagesPageState> _messagesKey =
+      GlobalKey<MessagesPageState>();
+
+  void _openMessagesTab(int tab) {
+    setState(() => _index = 0);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _messagesKey.currentState?.showTab(tab);
+    });
+  }
+
+  void _openTab(int index) {
+    if (index == 0) {
+      _openMessagesTab(0);
+      return;
+    }
+    if (index < 0 || index > 3) return;
+    setState(() => _index = index);
+  }
 
   @override
   Widget build(BuildContext context) {
     final state = AppScope.of(context);
     final unread = state.totalUnread;
     final missed = state.unseenMissedCount;
+    final messageBadge = unread > 0 ? unread : missed;
     return Scaffold(
       body: IndexedStack(
         index: _index,
         children: [
-          const ConversationsPage(),
-          WorkbenchPage(onOpenTab: (i) => setState(() => _index = i)),
-          CallsPage(active: _index == 2),
+          MessagesPage(key: _messagesKey),
+          WorkbenchPage(
+            onOpenTab: _openTab,
+            onOpenCalls: () => _openMessagesTab(1),
+          ),
           const ContactsPage(),
           const MePage(),
         ],
       ),
       bottomNavigationBar: Container(
         decoration: const BoxDecoration(
-          border: Border(top: BorderSide(color: AppColors.borderWeak, width: 0.6)),
+          border: Border(
+            top: BorderSide(color: AppColors.borderWeak, width: 0.6),
+          ),
         ),
         child: NavigationBar(
           selectedIndex: _index,
@@ -45,13 +67,13 @@ class _HomePageState extends State<HomePage> {
           destinations: [
             NavigationDestination(
               icon: Badge(
-                isLabelVisible: unread > 0,
-                label: Text(unread > 99 ? '99+' : '$unread'),
+                isLabelVisible: messageBadge > 0,
+                label: Text(messageBadge > 99 ? '99+' : '$messageBadge'),
                 child: const Icon(Icons.chat_bubble_outline_rounded),
               ),
               selectedIcon: Badge(
-                isLabelVisible: unread > 0,
-                label: Text(unread > 99 ? '99+' : '$unread'),
+                isLabelVisible: messageBadge > 0,
+                label: Text(messageBadge > 99 ? '99+' : '$messageBadge'),
                 child: const Icon(Icons.chat_bubble_rounded),
               ),
               label: '消息',
@@ -60,19 +82,6 @@ class _HomePageState extends State<HomePage> {
               icon: Icon(Icons.dashboard_customize_outlined),
               selectedIcon: Icon(Icons.dashboard_customize_rounded),
               label: '工作台',
-            ),
-            NavigationDestination(
-              icon: Badge(
-                isLabelVisible: missed > 0,
-                label: Text(missed > 99 ? '99+' : '$missed'),
-                child: const Icon(Icons.call_outlined),
-              ),
-              selectedIcon: Badge(
-                isLabelVisible: missed > 0,
-                label: Text(missed > 99 ? '99+' : '$missed'),
-                child: const Icon(Icons.call_rounded),
-              ),
-              label: '通话',
             ),
             const NavigationDestination(
               icon: Icon(Icons.people_outline_rounded),

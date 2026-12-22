@@ -1168,6 +1168,96 @@ export interface CallRepo {
   markRemoved(callId: string, userId: string): Promise<void>
 }
 
+/** 个人日程行 */
+export interface CalendarEventRow {
+  id: string
+  ownerId: string
+  title: string
+  description: string
+  location: string
+  startAt: Date
+  endAt: Date
+  allDay: boolean
+  remindMinutes: number | null
+  createdAt: Date
+  updatedAt: Date
+}
+
+export interface CalendarEventCreateInput {
+  ownerId: string
+  title: string
+  description: string
+  location: string
+  startAt: Date
+  endAt: Date
+  allDay: boolean
+  remindMinutes: number | null
+}
+
+export interface CalendarEventPatch {
+  title?: string
+  description?: string
+  location?: string
+  startAt?: Date
+  endAt?: Date
+  allDay?: boolean
+  remindMinutes?: number | null
+}
+
+export interface CalendarRepo {
+  create(input: CalendarEventCreateInput): Promise<CalendarEventRow>
+  findById(id: string): Promise<CalendarEventRow | null>
+  /** 与 [from, to) 有交集的本人日程（startAt < to 且 endAt > from），按开始时间升序 */
+  listInRange(ownerId: string, from: Date, to: Date): Promise<CalendarEventRow[]>
+  update(id: string, patch: CalendarEventPatch): Promise<CalendarEventRow | null>
+  remove(id: string): Promise<boolean>
+}
+
+/** 个人云盘条目类型：文件夹 / 文件 */
+export type DriveItemKind = 'folder' | 'file'
+
+export interface DriveItemRow {
+  id: string
+  ownerId: string
+  parentId: string | null
+  kind: DriveItemKind
+  name: string
+  size: number
+  mime: string
+  objectKey: string | null
+  deletedAt: Date | null
+  createdAt: Date
+  updatedAt: Date
+}
+
+export interface DriveItemCreateInput {
+  ownerId: string
+  parentId: string | null
+  kind: DriveItemKind
+  name: string
+  size: number
+  mime: string
+  objectKey: string | null
+}
+
+export interface DriveItemPatch {
+  name?: string
+  parentId?: string | null
+}
+
+export interface DriveRepo {
+  create(input: DriveItemCreateInput): Promise<DriveItemRow>
+  findById(id: string): Promise<DriveItemRow | null>
+  /** 某目录下的直接子项；默认只返回未删除项 */
+  listChildren(ownerId: string, parentId: string | null, includeDeleted?: boolean): Promise<DriveItemRow[]>
+  /** 某用户全部条目（含回收站），用于子树/容量/重名检查 */
+  listAll(ownerId: string): Promise<DriveItemRow[]>
+  update(id: string, patch: DriveItemPatch): Promise<DriveItemRow | null>
+  softDeleteMany(ids: string[], deletedAt: Date): Promise<number>
+  restoreMany(ids: string[]): Promise<number>
+  deleteMany(ids: string[]): Promise<number>
+}
+
 /** 一套仓储；真实实现走 Prisma，测试用内存 fake，二者同契约 */
 export interface Repos {
   users: UserRepo
@@ -1195,5 +1285,9 @@ export interface Repos {
   apps: AppRepo
   /** 音视频通话/会议记录 */
   calls: CallRepo
+  /** 个人日程 */
+  calendar: CalendarRepo
+  /** 个人云盘 */
+  drive: DriveRepo
   audit: AuditRepo
 }

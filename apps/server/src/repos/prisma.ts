@@ -30,6 +30,10 @@ import type {
   BotRepo,
   BotRow,
   BotUpdateInput,
+  CalendarEventCreateInput,
+  CalendarEventPatch,
+  CalendarEventRow,
+  CalendarRepo,
   CallCreateInput,
   CallKind,
   CallMode,
@@ -48,6 +52,11 @@ import type {
   ConversationWithUnread,
   DraftRepo,
   DraftRow,
+  DriveItemCreateInput,
+  DriveItemKind,
+  DriveItemPatch,
+  DriveItemRow,
+  DriveRepo,
   FavoriteCreateInput,
   FavoriteListInput,
   FavoriteRepo,
@@ -643,6 +652,38 @@ function toCallParticipantRow(row: PrismaCallParticipantRecord): CallParticipant
  * 所有 ssoSub 条件都逐字使用，不做 trim / toLowerCase，
  * 否则 " P202504000042" 这类带前导空格的工号会被拆成另一个人。
  */
+function toDriveItemRow(row: {
+  id: string
+  ownerId: string
+  parentId: string | null
+  kind: string
+  name: string
+  size: number
+  mime: string
+  objectKey: string | null
+  deletedAt: Date | null
+  createdAt: Date
+  updatedAt: Date
+}): DriveItemRow {
+  return {
+    id: row.id,
+    ownerId: row.ownerId,
+    parentId: row.parentId,
+    kind: toDriveItemKind(row.kind),
+    name: row.name,
+    size: row.size,
+    mime: row.mime,
+    objectKey: row.objectKey,
+    deletedAt: row.deletedAt,
+    createdAt: row.createdAt,
+    updatedAt: row.updatedAt
+  }
+}
+
+function toDriveItemKind(value: string): DriveItemKind {
+  return value === 'folder' ? 'folder' : 'file'
+}
+
 export function createPrismaRepos(prisma: PrismaClient): Repos {
   const users: UserRepo = {
     async upsertBySsoSub(input: UpsertUserInput): Promise<UserRow> {
@@ -2376,6 +2417,120 @@ export function createPrismaRepos(prisma: PrismaClient): Repos {
     }
   }
 
+  const calendar: CalendarRepo = {
+    async create(input: CalendarEventCreateInput): Promise<CalendarEventRow> {
+      const row = await prisma.calendarEvent.create({ data: input })
+      return row
+    },
+
+    async findById(id: string): Promise<CalendarEventRow | null> {
+      const row = await prisma.calendarEvent.findUnique({ where: { id } })
+      return row ?? null
+    },
+
+    async listInRange(ownerId: string, from: Date, to: Date): Promise<CalendarEventRow[]> {
+      const rows = await prisma.calendarEvent.findMany({
+        where: {
+          ownerId,
+          startAt: { lt: to },
+          endAt: { gt: from }
+        },
+        orderBy: [{ startAt: 'asc' }, { id: 'asc' }]
+      })
+      return rows
+    },
+
+    async update(id: string, patch: CalendarEventPatch): Promise<CalendarEventRow | null> {
+      const data: Prisma.CalendarEventUpdateManyMutationInput = {}
+      if (patch.title !== undefined) data.title = patch.title
+      if (patch.description !== undefined) data.description = patch.description
+      if (patch.location !== undefined) data.location = patch.location
+      if (patch.startAt !== undefined) data.startAt = patch.startAt
+      if (patch.endAt !== undefined) data.endAt = patch.endAt
+      if (patch.allDay !== undefined) data.allDay = patch.allDay
+      if (patch.remindMinutes !== undefined) data.remindMinutes = patch.remindMinutes
+      const result = await prisma.calendarEvent.updateMany({ where: { id }, data })
+      if (result.count === 0) return null
+      const row = await prisma.calendarEvent.findUnique({ where: { id } })
+      return row ?? null
+    },
+
+    async remove(id: string): Promise<boolean> {
+      const result = await prisma.calendarEvent.deleteMany({ where: { id } })
+      return result.count > 0
+    }
+  }
+
+  const drive: DriveRepo = {
+    async create(input: DriveItemCreateInput): Promise<DriveItemRow> {
+      const row = await prisma.driveItem.create({ data: input })
+      return toDriveItemRow(row)
+    },
+
+    async findById(id: string): Promise<DriveItemRow | null> {
+      const row = await prisma.driveItem.findUnique({ where: { id } })
+      return row === null ? null : toDriveItemRow(row)
+    },
+
+    async listChildren(
+      ownerId: string,
+      parentId: string | null,
+      includeDeleted = false
+    ): Promise<DriveItemRow[]> {
+      const rows = await prisma.driveItem.findMany({
+        where: {
+          ownerId,
+          parentId,
+          ...(includeDeleted ? {} : { deletedAt: null })
+        },
+        orderBy: [{ kind: 'asc' }, { name: 'asc' }, { id: 'asc' }]
+      })
+      return rows.map(toDriveItemRow)
+    },
+
+    async listAll(ownerId: string): Promise<DriveItemRow[]> {
+      const rows = await prisma.driveItem.findMany({
+        where: { ownerId },
+        orderBy: [{ createdAt: 'asc' }, { id: 'asc' }]
+      })
+      return rows.map(toDriveItemRow)
+    },
+
+    async update(id: string, patch: DriveItemPatch): Promise<DriveItemRow | null> {
+      const data: Prisma.DriveItemUpdateManyMutationInput = {}
+      if (patch.name !== undefined) data.name = patch.name
+      if (patch.parentId !== undefined) data.parentId = patch.parentId
+      const result = await prisma.driveItem.updateMany({ where: { id }, data })
+      if (result.count === 0) return null
+      const row = await prisma.driveItem.findUnique({ where: { id } })
+      return row === null ? null : toDriveItemRow(row)
+    },
+
+    async softDeleteMany(ids: string[], deletedAt: Date): Promise<number> {
+      if (ids.length === 0) return 0
+      const result = await prisma.driveItem.updateMany({
+        where: { id: { in: ids }, deletedAt: null },
+        data: { deletedAt }
+      })
+      return result.count
+    },
+
+    async restoreMany(ids: string[]): Promise<number> {
+      if (ids.length === 0) return 0
+      const result = await prisma.driveItem.updateMany({
+        where: { id: { in: ids }, deletedAt: { not: null } },
+        data: { deletedAt: null }
+      })
+      return result.count
+    },
+
+    async deleteMany(ids: string[]): Promise<number> {
+      if (ids.length === 0) return 0
+      const result = await prisma.driveItem.deleteMany({ where: { id: { in: ids } } })
+      return result.count
+    }
+  }
+
   const audit: AuditRepo = {
     async append(input: AuditAppendInput): Promise<AuditLogRow> {
       const row = await prisma.auditLog.create({
@@ -2439,6 +2594,8 @@ export function createPrismaRepos(prisma: PrismaClient): Repos {
     bots,
     apps,
     calls,
+    calendar,
+    drive,
     audit
   }
 }

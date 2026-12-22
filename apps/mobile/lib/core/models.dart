@@ -1,7 +1,8 @@
 import 'package:intl/intl.dart';
 
 String _str(dynamic v, [String fallback = '']) => v is String ? v : fallback;
-int _int(dynamic v, [int fallback = 0]) => v is int ? v : (v is num ? v.toInt() : fallback);
+int _int(dynamic v, [int fallback = 0]) =>
+    v is int ? v : (v is num ? v.toInt() : fallback);
 bool _bool(dynamic v, [bool fallback = false]) => v is bool ? v : fallback;
 
 DateTime? parseTime(dynamic v) {
@@ -27,13 +28,13 @@ class Me {
   });
 
   factory Me.fromJson(Map<String, dynamic> json) => Me(
-        id: _str(json['id']),
-        ssoSub: _str(json['ssoSub']),
-        name: _str(json['name']),
-        dept: _str(json['dept']),
-        status: _str(json['status']),
-        isAdmin: _bool(json['isAdmin']),
-      );
+    id: _str(json['id']),
+    ssoSub: _str(json['ssoSub']),
+    name: _str(json['name']),
+    dept: _str(json['dept']),
+    status: _str(json['status']),
+    isAdmin: _bool(json['isAdmin']),
+  );
 }
 
 class Contact {
@@ -54,13 +55,13 @@ class Contact {
   });
 
   factory Contact.fromJson(Map<String, dynamic> json) => Contact(
-        id: _str(json['id']),
-        ssoSub: _str(json['ssoSub']),
-        name: _str(json['name']),
-        dept: _str(json['dept']),
-        type: _str(json['type'], 'human'),
-        isAdmin: _bool(json['isAdmin']),
-      );
+    id: _str(json['id']),
+    ssoSub: _str(json['ssoSub']),
+    name: _str(json['name']),
+    dept: _str(json['dept']),
+    type: _str(json['type'], 'human'),
+    isAdmin: _bool(json['isAdmin']),
+  );
 }
 
 class Attachment {
@@ -85,15 +86,17 @@ class Attachment {
   });
 
   factory Attachment.fromJson(Map<String, dynamic> json) => Attachment(
-        id: _str(json['id']),
-        kind: _str(json['kind'], 'file'),
-        name: _str(json['name']),
-        size: _int(json['size']),
-        mime: _str(json['mime']),
-        width: json['width'] is num ? (json['width'] as num).toInt() : null,
-        height: json['height'] is num ? (json['height'] as num).toInt() : null,
-        duration: json['duration'] is num ? (json['duration'] as num).toInt() : null,
-      );
+    id: _str(json['id']),
+    kind: _str(json['kind'], 'file'),
+    name: _str(json['name']),
+    size: _int(json['size']),
+    mime: _str(json['mime']),
+    width: json['width'] is num ? (json['width'] as num).toInt() : null,
+    height: json['height'] is num ? (json['height'] as num).toInt() : null,
+    duration: json['duration'] is num
+        ? (json['duration'] as num).toInt()
+        : null,
+  );
 }
 
 class MessageReaction {
@@ -102,7 +105,8 @@ class MessageReaction {
 
   const MessageReaction({required this.emoji, required this.userIds});
 
-  factory MessageReaction.fromJson(Map<String, dynamic> json) => MessageReaction(
+  factory MessageReaction.fromJson(Map<String, dynamic> json) =>
+      MessageReaction(
         emoji: _str(json['emoji']),
         userIds: json['userIds'] is List
             ? (json['userIds'] as List).whereType<String>().toList()
@@ -203,7 +207,9 @@ class Message {
       senderName: _str(sender['name']),
       type: _str(json['type'], 'text'),
       text: _str(content['text']),
-      card: content['card'] is Map ? Map<String, dynamic>.from(content['card'] as Map) : null,
+      card: content['card'] is Map
+          ? Map<String, dynamic>.from(content['card'] as Map)
+          : null,
       attachment: attachmentRaw is Map
           ? Attachment.fromJson(Map<String, dynamic>.from(attachmentRaw))
           : null,
@@ -212,10 +218,12 @@ class Message {
       editedAt: parseTime(json['editedAt']),
       reactions: json['reactions'] is List
           ? (json['reactions'] as List)
-              .whereType<Map>()
-              .map((e) => MessageReaction.fromJson(Map<String, dynamic>.from(e)))
-              .where((r) => r.emoji.isNotEmpty && r.userIds.isNotEmpty)
-              .toList()
+                .whereType<Map>()
+                .map(
+                  (e) => MessageReaction.fromJson(Map<String, dynamic>.from(e)),
+                )
+                .where((r) => r.emoji.isNotEmpty && r.userIds.isNotEmpty)
+                .toList()
           : const [],
     );
   }
@@ -226,9 +234,14 @@ class ConversationPeer {
   final String name;
   final String dept;
 
-  const ConversationPeer({required this.id, required this.name, required this.dept});
+  const ConversationPeer({
+    required this.id,
+    required this.name,
+    required this.dept,
+  });
 
-  factory ConversationPeer.fromJson(Map<String, dynamic> json) => ConversationPeer(
+  factory ConversationPeer.fromJson(Map<String, dynamic> json) =>
+      ConversationPeer(
         id: _str(json['id']),
         name: _str(json['name']),
         dept: _str(json['dept']),
@@ -250,7 +263,8 @@ class LastMessageSummary {
     required this.createdAt,
   });
 
-  factory LastMessageSummary.fromJson(Map<String, dynamic> json) => LastMessageSummary(
+  factory LastMessageSummary.fromJson(Map<String, dynamic> json) =>
+      LastMessageSummary(
         seq: _int(json['seq']),
         text: _str(json['text']),
         senderId: _str(json['senderId']),
@@ -330,9 +344,12 @@ class Conversation {
       lastMessage: lastRaw is Map
           ? LastMessageSummary.fromJson(Map<String, dynamic>.from(lastRaw))
           : null,
-      announcement: json['announcement'] is String ? json['announcement'] as String : null,
-      peerLastReadSeq:
-          json['peerLastReadSeq'] is num ? (json['peerLastReadSeq'] as num).toInt() : null,
+      announcement: json['announcement'] is String
+          ? json['announcement'] as String
+          : null,
+      peerLastReadSeq: json['peerLastReadSeq'] is num
+          ? (json['peerLastReadSeq'] as num).toInt()
+          : null,
     );
   }
 }
@@ -343,7 +360,8 @@ class DepartmentSummary {
 
   const DepartmentSummary({required this.dept, required this.count});
 
-  factory DepartmentSummary.fromJson(Map<String, dynamic> json) => DepartmentSummary(
+  factory DepartmentSummary.fromJson(Map<String, dynamic> json) =>
+      DepartmentSummary(
         dept: _str(json['dept'], '未分配部门'),
         count: _int(json['count']),
       );
@@ -352,7 +370,8 @@ class DepartmentSummary {
 String formatMessageTime(DateTime? time) {
   if (time == null) return '';
   final now = DateTime.now();
-  final sameDay = now.year == time.year && now.month == time.month && now.day == time.day;
+  final sameDay =
+      now.year == time.year && now.month == time.month && now.day == time.day;
   if (sameDay) return DateFormat('HH:mm').format(time);
   if (now.year == time.year) return DateFormat('MM-dd HH:mm').format(time);
   return DateFormat('yyyy-MM-dd HH:mm').format(time);
@@ -364,7 +383,8 @@ String formatConversationTime(DateTime? time) {
   final diff = now.difference(time);
   if (diff.inMinutes < 1) return '刚刚';
   if (diff.inHours < 1) return '${diff.inMinutes} 分钟前';
-  final sameDay = now.year == time.year && now.month == time.month && now.day == time.day;
+  final sameDay =
+      now.year == time.year && now.month == time.month && now.day == time.day;
   if (sameDay) return DateFormat('HH:mm').format(time);
   if (now.year == time.year) return DateFormat('MM-dd').format(time);
   return DateFormat('yyyy-MM-dd').format(time);
@@ -373,7 +393,10 @@ String formatConversationTime(DateTime? time) {
 String formatFileSize(int bytes) {
   if (bytes < 1024) return '$bytes B';
   if (bytes < 1024 * 1024) return '${(bytes / 1024).toStringAsFixed(1)} KB';
-  return '${(bytes / 1024 / 1024).toStringAsFixed(1)} MB';
+  if (bytes < 1024 * 1024 * 1024) {
+    return '${(bytes / 1024 / 1024).toStringAsFixed(1)} MB';
+  }
+  return '${(bytes / 1024 / 1024 / 1024).toStringAsFixed(2)} GB';
 }
 
 /// 通话/会议记录，与服务端 `PublicCall` 对应
@@ -381,7 +404,8 @@ class CallInfo {
   final String id;
   final String kind; // direct | meeting
   final String mode; // voice | video
-  final String status; // ringing | active | ended | cancelled | rejected | missed
+  final String
+  status; // ringing | active | ended | cancelled | rejected | missed
   final String? conversationId;
   final String creatorId;
   final String creatorName;
@@ -426,11 +450,15 @@ class CallInfo {
       kind: kindRaw == 'meeting' ? 'meeting' : 'direct',
       mode: modeRaw == 'voice' ? 'voice' : 'video',
       status: _str(json['status'], 'ringing'),
-      conversationId: json['conversationId'] is String ? json['conversationId'] as String : null,
+      conversationId: json['conversationId'] is String
+          ? json['conversationId'] as String
+          : null,
       creatorId: _str(json['creatorId']),
       creatorName: _str(json['creatorName']),
       calleeId: json['calleeId'] is String ? json['calleeId'] as String : null,
-      calleeName: json['calleeName'] is String ? json['calleeName'] as String : null,
+      calleeName: json['calleeName'] is String
+          ? json['calleeName'] as String
+          : null,
       title: _str(json['title']),
       roomName: _str(json['roomName']),
       maxParticipants: _int(json['maxParticipants'], 100),
@@ -447,7 +475,11 @@ class RtcInfo {
   final String url;
   final String token;
 
-  const RtcInfo({required this.provider, required this.url, required this.token});
+  const RtcInfo({
+    required this.provider,
+    required this.url,
+    required this.token,
+  });
 
   factory RtcInfo.fromJson(Map<String, dynamic> json) {
     final url = _str(json['url']);
@@ -455,7 +487,11 @@ class RtcInfo {
     if (url.isEmpty || token.isEmpty) {
       throw const FormatException('进房凭证不完整');
     }
-    return RtcInfo(provider: _str(json['provider'], 'livekit'), url: url, token: token);
+    return RtcInfo(
+      provider: _str(json['provider'], 'livekit'),
+      url: url,
+      token: token,
+    );
   }
 }
 
@@ -491,12 +527,12 @@ class PresenceEntry {
   bool get isOnline => online && status != 'offline';
 
   String get label => switch (status) {
-        'online' => '在线',
-        'busy' => '忙碌',
-        'away' => '离开',
-        'dnd' => '勿扰',
-        _ => '离线',
-      };
+    'online' => '在线',
+    'busy' => '忙碌',
+    'away' => '离开',
+    'dnd' => '勿扰',
+    _ => '离线',
+  };
 
   String get summary {
     final text = (customStatus ?? '').trim();
@@ -507,11 +543,15 @@ class PresenceEntry {
   }
 
   factory PresenceEntry.fromJson(Map<String, dynamic> json) => PresenceEntry(
-        online: _bool(json['online']),
-        status: _str(json['status'], 'offline'),
-        customStatus: json['customStatus'] is String ? json['customStatus'] as String : null,
-        customEmoji: json['customEmoji'] is String ? json['customEmoji'] as String : null,
-      );
+    online: _bool(json['online']),
+    status: _str(json['status'], 'offline'),
+    customStatus: json['customStatus'] is String
+        ? json['customStatus'] as String
+        : null,
+    customEmoji: json['customEmoji'] is String
+        ? json['customEmoji'] as String
+        : null,
+  );
 }
 
 class NotificationSettings {
@@ -535,7 +575,8 @@ class NotificationSettings {
     this.dndAllowMentions = true,
   });
 
-  factory NotificationSettings.fromJson(Map<String, dynamic> json) => NotificationSettings(
+  factory NotificationSettings.fromJson(Map<String, dynamic> json) =>
+      NotificationSettings(
         desktopEnabled: _bool(json['desktopEnabled'], true),
         soundEnabled: _bool(json['soundEnabled'], true),
         mentionOnly: _bool(json['mentionOnly']),
@@ -573,18 +614,19 @@ class SearchHit {
   });
 
   factory SearchHit.fromJson(Map<String, dynamic> json) => SearchHit(
-        messageId: _str(json['messageId']),
-        conversationId: _str(json['conversationId']),
-        conversationName: _str(json['conversationName']),
-        conversationType: _str(json['conversationType'], 'direct'),
-        senderId: _str(json['senderId']),
-        senderName: _str(json['senderName']),
-        seq: _int(json['seq']),
-        text: _str(json['text']),
-        createdAt: parseTime(json['createdAt']),
-        attachmentName:
-            json['attachmentName'] is String ? json['attachmentName'] as String : null,
-      );
+    messageId: _str(json['messageId']),
+    conversationId: _str(json['conversationId']),
+    conversationName: _str(json['conversationName']),
+    conversationType: _str(json['conversationType'], 'direct'),
+    senderId: _str(json['senderId']),
+    senderName: _str(json['senderName']),
+    seq: _int(json['seq']),
+    text: _str(json['text']),
+    createdAt: parseTime(json['createdAt']),
+    attachmentName: json['attachmentName'] is String
+        ? json['attachmentName'] as String
+        : null,
+  );
 
   String get displayConversation =>
       conversationName.trim().isNotEmpty ? conversationName.trim() : '会话';
@@ -611,7 +653,8 @@ class GroupAnnouncement {
     required this.authorId,
   });
 
-  factory GroupAnnouncement.fromJson(Map<String, dynamic> json) => GroupAnnouncement(
+  factory GroupAnnouncement.fromJson(Map<String, dynamic> json) =>
+      GroupAnnouncement(
         id: _str(json['id']),
         content: _str(json['content']),
         status: _str(json['status'], 'published'),
@@ -623,21 +666,21 @@ class GroupAnnouncement {
       );
 
   String get statusLabel => switch (status) {
-        'scheduled' => '定时发布中',
-        'canceled' => '已取消',
-        _ => '已发布',
-      };
+    'scheduled' => '定时发布中',
+    'canceled' => '已取消',
+    _ => '已发布',
+  };
 
   GroupAnnouncement markRead() => GroupAnnouncement(
-        id: id,
-        content: content,
-        status: status,
-        pinned: pinned,
-        publishAt: publishAt,
-        publishedAt: publishedAt,
-        read: true,
-        authorId: authorId,
-      );
+    id: id,
+    content: content,
+    status: status,
+    pinned: pinned,
+    publishAt: publishAt,
+    publishedAt: publishedAt,
+    read: true,
+    authorId: authorId,
+  );
 }
 
 class GroupCurrentAnnouncement {
@@ -682,14 +725,16 @@ class GroupTodo {
   });
 
   factory GroupTodo.fromJson(Map<String, dynamic> json) => GroupTodo(
-        id: _str(json['id']),
-        creatorId: _str(json['creatorId']),
-        text: _str(json['text']),
-        assigneeId: json['assigneeId'] is String ? json['assigneeId'] as String : null,
-        done: _bool(json['done']),
-        doneBy: json['doneBy'] is String ? json['doneBy'] as String : null,
-        createdAt: parseTime(json['createdAt']),
-      );
+    id: _str(json['id']),
+    creatorId: _str(json['creatorId']),
+    text: _str(json['text']),
+    assigneeId: json['assigneeId'] is String
+        ? json['assigneeId'] as String
+        : null,
+    done: _bool(json['done']),
+    doneBy: json['doneBy'] is String ? json['doneBy'] as String : null,
+    createdAt: parseTime(json['createdAt']),
+  );
 }
 
 class GroupFileItem {
@@ -712,14 +757,14 @@ class GroupFileItem {
   });
 
   factory GroupFileItem.fromJson(Map<String, dynamic> json) => GroupFileItem(
-        attachmentId: _str(json['attachmentId']),
-        name: _str(json['name']),
-        size: _int(json['size']),
-        mime: _str(json['mime']),
-        kind: _str(json['kind'], 'file'),
-        uploaderName: _str(json['uploaderName']),
-        createdAt: parseTime(json['createdAt']),
-      );
+    attachmentId: _str(json['attachmentId']),
+    name: _str(json['name']),
+    size: _int(json['size']),
+    mime: _str(json['mime']),
+    kind: _str(json['kind'], 'file'),
+    uploaderName: _str(json['uploaderName']),
+    createdAt: parseTime(json['createdAt']),
+  );
 }
 
 class CallHistoryItem {
@@ -759,26 +804,34 @@ class CallHistoryItem {
     required this.unseenMissed,
   });
 
-  factory CallHistoryItem.fromJson(Map<String, dynamic> json) => CallHistoryItem(
-        id: _str(json['id']),
-        kind: _str(json['kind'], 'direct'),
-        mode: _str(json['mode'], 'voice'),
-        status: _str(json['status'], 'ended'),
-        title: _str(json['title']),
-        conversationId: json['conversationId'] is String ? json['conversationId'] as String : null,
-        direction: json['direction'] is String ? json['direction'] as String : null,
-        peer: json['peer'] is Map
-            ? ConversationPeer.fromJson(Map<String, dynamic>.from(json['peer'] as Map))
-            : null,
-        creatorId: _str(json['creatorId']),
-        creatorName: _str(json['creatorName']),
-        calleeId: json['calleeId'] is String ? json['calleeId'] as String : null,
-        calleeName: json['calleeName'] is String ? json['calleeName'] as String : null,
-        createdAt: parseTime(json['createdAt']),
-        durationSeconds: _int(json['durationSeconds']),
-        missed: _bool(json['missed']),
-        unseenMissed: _bool(json['unseenMissed']),
-      );
+  factory CallHistoryItem.fromJson(
+    Map<String, dynamic> json,
+  ) => CallHistoryItem(
+    id: _str(json['id']),
+    kind: _str(json['kind'], 'direct'),
+    mode: _str(json['mode'], 'voice'),
+    status: _str(json['status'], 'ended'),
+    title: _str(json['title']),
+    conversationId: json['conversationId'] is String
+        ? json['conversationId'] as String
+        : null,
+    direction: json['direction'] is String ? json['direction'] as String : null,
+    peer: json['peer'] is Map
+        ? ConversationPeer.fromJson(
+            Map<String, dynamic>.from(json['peer'] as Map),
+          )
+        : null,
+    creatorId: _str(json['creatorId']),
+    creatorName: _str(json['creatorName']),
+    calleeId: json['calleeId'] is String ? json['calleeId'] as String : null,
+    calleeName: json['calleeName'] is String
+        ? json['calleeName'] as String
+        : null,
+    createdAt: parseTime(json['createdAt']),
+    durationSeconds: _int(json['durationSeconds']),
+    missed: _bool(json['missed']),
+    unseenMissed: _bool(json['unseenMissed']),
+  );
 
   bool get isMeeting => kind == 'meeting';
 
@@ -786,7 +839,9 @@ class CallHistoryItem {
     if (isMeeting) return title.trim().isEmpty ? '会议' : title.trim();
     final name = (peer?.name ?? '').trim();
     if (name.isNotEmpty) return name;
-    if (creatorId.isNotEmpty && direction == 'outgoing') return (calleeName ?? '').trim().isEmpty ? '对方' : calleeName!.trim();
+    if (creatorId.isNotEmpty && direction == 'outgoing') {
+      return (calleeName ?? '').trim().isEmpty ? '对方' : calleeName!.trim();
+    }
     return creatorName.trim().isEmpty ? '对方' : creatorName.trim();
   }
 
@@ -800,6 +855,156 @@ class CallHistoryItem {
       return '$dirText · ${formatDuration(durationSeconds)}';
     }
     return dirText;
+  }
+}
+
+class CalendarEvent {
+  final String id;
+  final String title;
+  final String description;
+  final String location;
+  final DateTime startAt;
+  final DateTime endAt;
+  final bool allDay;
+  final int? remindMinutes;
+  final DateTime? createdAt;
+  final DateTime? updatedAt;
+
+  const CalendarEvent({
+    required this.id,
+    required this.title,
+    required this.description,
+    required this.location,
+    required this.startAt,
+    required this.endAt,
+    required this.allDay,
+    this.remindMinutes,
+    this.createdAt,
+    this.updatedAt,
+  });
+
+  factory CalendarEvent.fromJson(Map<String, dynamic> json) {
+    final start = parseTime(json['startAt']) ?? DateTime.now();
+    final end = parseTime(json['endAt']) ?? start.add(const Duration(hours: 1));
+    return CalendarEvent(
+      id: _str(json['id']),
+      title: _str(json['title']),
+      description: _str(json['description']),
+      location: _str(json['location']),
+      startAt: start,
+      endAt: end,
+      allDay: _bool(json['allDay']),
+      remindMinutes: json['remindMinutes'] is num
+          ? (json['remindMinutes'] as num).toInt()
+          : null,
+      createdAt: parseTime(json['createdAt']),
+      updatedAt: parseTime(json['updatedAt']),
+    );
+  }
+
+  bool isSameDay(DateTime day) =>
+      startAt.year == day.year &&
+      startAt.month == day.month &&
+      startAt.day == day.day;
+
+  bool get isOngoing =>
+      !endAt.isBefore(DateTime.now()) && !startAt.isAfter(DateTime.now());
+}
+
+class DriveItem {
+  final String id;
+  final String? parentId;
+  final String kind; // folder | file
+  final String name;
+  final int size;
+  final String mime;
+  final bool hasContent;
+  final DateTime? deletedAt;
+  final DateTime? createdAt;
+  final DateTime? updatedAt;
+
+  const DriveItem({
+    required this.id,
+    this.parentId,
+    required this.kind,
+    required this.name,
+    required this.size,
+    required this.mime,
+    required this.hasContent,
+    this.deletedAt,
+    this.createdAt,
+    this.updatedAt,
+  });
+
+  factory DriveItem.fromJson(Map<String, dynamic> json) => DriveItem(
+    id: _str(json['id']),
+    parentId: json['parentId'] is String ? json['parentId'] as String : null,
+    kind: _str(json['kind'], 'file'),
+    name: _str(json['name']),
+    size: _int(json['size']),
+    mime: _str(json['mime']),
+    hasContent: _bool(json['hasContent']),
+    deletedAt: parseTime(json['deletedAt']),
+    createdAt: parseTime(json['createdAt']),
+    updatedAt: parseTime(json['updatedAt']),
+  );
+
+  bool get isFolder => kind == 'folder';
+}
+
+class DriveBreadcrumb {
+  final String id;
+  final String name;
+
+  const DriveBreadcrumb({required this.id, required this.name});
+}
+
+class DriveListing {
+  final DriveItem? parent;
+  final List<DriveBreadcrumb> breadcrumbs;
+  final List<DriveItem> items;
+  final int usedBytes;
+  final int totalItems;
+  final int trashCount;
+
+  const DriveListing({
+    this.parent,
+    required this.breadcrumbs,
+    required this.items,
+    required this.usedBytes,
+    required this.totalItems,
+    required this.trashCount,
+  });
+
+  factory DriveListing.fromJson(Map<String, dynamic> json) {
+    final crumbs = <DriveBreadcrumb>[];
+    if (json['breadcrumbs'] is List) {
+      for (final entry in json['breadcrumbs'] as List) {
+        if (entry is Map) {
+          crumbs.add(
+            DriveBreadcrumb(id: _str(entry['id']), name: _str(entry['name'])),
+          );
+        }
+      }
+    }
+    final items = <DriveItem>[];
+    if (json['items'] is List) {
+      for (final entry in json['items'] as List) {
+        if (entry is Map) {
+          items.add(DriveItem.fromJson(Map<String, dynamic>.from(entry)));
+        }
+      }
+    }
+    return DriveListing(
+      parent: json['parent'] is Map
+          ? DriveItem.fromJson(Map<String, dynamic>.from(json['parent'] as Map))
+          : null,
+      breadcrumbs: crumbs,
+      items: items,
+      usedBytes: _int(json['usedBytes']),
+      totalItems: _int(json['totalItems']),
+      trashCount: _int(json['trashCount']),
+    );
   }
 }
 

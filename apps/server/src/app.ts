@@ -40,6 +40,11 @@ import { registerAttachmentRoutes } from './chat/attachments.routes.ts'
 import { registerUploadRoutes } from './chat/uploads.routes.ts'
 import { registerDirectoryRoutes } from './directory/routes.ts'
 import { registerNotificationRoutes } from './me/notification.routes.ts'
+import {
+  createDefaultPluginRegistry,
+  registerImPlugins,
+  resolveEnabledPlugins
+} from './plugins/registry.ts'
 import type { EffectivePresence } from './me/presence.ts'
 import { registerPresenceRoutes } from './me/presence.routes.ts'
 import { fetchScimUsers } from './directory/scim.ts'
@@ -691,6 +696,23 @@ export function buildApp(opts: BuildAppOptions = {}): FastifyInstance {
     repos: resolvedRepos,
     store: objectStore,
     ...(rateLimit === undefined ? {} : { rateLimit })
+  })
+
+  // 后端功能插件（日程 / 云盘等）：按 IM_PLUGINS 配置启停，核心只负责装配上下文
+  const pluginRegistry = createDefaultPluginRegistry()
+  const enabledPlugins = resolveEnabledPlugins(pluginRegistry, config.imPlugins)
+  const unknownPluginIds = (config.imPlugins ?? []).filter(
+    (id) => !pluginRegistry.some((plugin) => plugin.id === id)
+  )
+  if (unknownPluginIds.length > 0) {
+    app.log.warn({ unknownPluginIds }, 'IM_PLUGINS 含未注册的插件 id，已忽略')
+  }
+  registerImPlugins(app, enabledPlugins, {
+    config,
+    repos: resolvedRepos,
+    objectStore,
+    ...(rateLimit === undefined ? {} : { rateLimit }),
+    log: (detail, message) => app.log.info(detail, message)
   })
 
   // 音视频通话/会议：独立 Fastify 插件；RTC 能力由提供方插件（CallRtcDeps）注入。

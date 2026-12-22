@@ -7,9 +7,15 @@ import 'workbench_registry.dart';
 /// 工作台壳层：只负责导航栏、下拉刷新与按注册表渲染插件，不硬编码任何业务入口。
 class WorkbenchPage extends StatefulWidget {
   final ValueChanged<int>? onOpenTab;
+  final VoidCallback? onOpenCalls;
   final WorkbenchRegistry? registry;
 
-  const WorkbenchPage({super.key, this.onOpenTab, this.registry});
+  const WorkbenchPage({
+    super.key,
+    this.onOpenTab,
+    this.onOpenCalls,
+    this.registry,
+  });
 
   @override
   State<WorkbenchPage> createState() => _WorkbenchPageState();
@@ -37,6 +43,7 @@ class _WorkbenchPageState extends State<WorkbenchPage> {
     final ctx = WorkbenchContext(
       app: app,
       onOpenTab: widget.onOpenTab,
+      onOpenCalls: widget.onOpenCalls,
       refreshTick: _refreshTick,
       registry: _registry,
     );

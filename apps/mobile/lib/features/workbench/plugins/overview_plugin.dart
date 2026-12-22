@@ -69,7 +69,10 @@ class WorkbenchOverviewPlugin extends WorkbenchPlugin {
                       '${dept.isEmpty ? "零号员工" : dept} · 今天也要高效协作',
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(fontSize: 12, color: AppColors.textTertiary),
+                      style: const TextStyle(
+                        fontSize: 12,
+                        color: AppColors.textTertiary,
+                      ),
                     ),
                   ],
                 ),
@@ -92,8 +95,10 @@ class WorkbenchOverviewPlugin extends WorkbenchPlugin {
                 child: _StatCard(
                   label: '未接来电',
                   value: app.unseenMissedCount,
-                  color: app.unseenMissedCount > 0 ? AppColors.danger : AppColors.textTertiary,
-                  onTap: () => ctx.openTab(2),
+                  color: app.unseenMissedCount > 0
+                      ? AppColors.danger
+                      : AppColors.textTertiary,
+                  onTap: () => ctx.openCalls(),
                 ),
               ),
               const SizedBox(width: 8),
@@ -103,7 +108,9 @@ class WorkbenchOverviewPlugin extends WorkbenchPlugin {
                   value: pendingTodos,
                   color: const Color(0xFF7C3AED),
                   onTap: () => Navigator.of(context).push(
-                    MaterialPageRoute<void>(builder: (_) => const WorkbenchTodosPage()),
+                    MaterialPageRoute<void>(
+                      builder: (_) => const WorkbenchTodosPage(),
+                    ),
                   ),
                 ),
               ),
@@ -143,7 +150,12 @@ class _StatCard extends StatelessWidget {
           children: [
             Text(
               '$value',
-              style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800, color: color, height: 1.1),
+              style: TextStyle(
+                fontSize: 20,
+                fontWeight: FontWeight.w800,
+                color: color,
+                height: 1.1,
+              ),
             ),
             const SizedBox(width: 5),
             Expanded(
@@ -151,7 +163,10 @@ class _StatCard extends StatelessWidget {
                 label,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
-                style: const TextStyle(fontSize: 11, color: AppColors.textTertiary),
+                style: const TextStyle(
+                  fontSize: 11,
+                  color: AppColors.textTertiary,
+                ),
               ),
             ),
           ],

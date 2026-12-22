@@ -26,6 +26,10 @@ import type {
   BotRepo,
   BotRow,
   BotUpdateInput,
+  CalendarEventCreateInput,
+  CalendarEventPatch,
+  CalendarEventRow,
+  CalendarRepo,
   CallCreateInput,
   CallParticipantRole,
   CallParticipantRow,
@@ -42,6 +46,10 @@ import type {
   ConversationWithUnread,
   DraftRepo,
   DraftRow,
+  DriveItemCreateInput,
+  DriveItemPatch,
+  DriveItemRow,
+  DriveRepo,
   FavoriteCreateInput,
   FavoriteListInput,
   FavoriteRepo,
@@ -182,6 +190,10 @@ export function createFakeRepos(): Repos {
   const botRows = new Map<string, BotRow>()
   // 流程入口应用：id -> 行；keyHash 也要求唯一（与数据库唯一索引等价）
   const appRows = new Map<string, AppRow>()
+  // 个人日程：id -> 行
+  const calendarRows = new Map<string, CalendarEventRow>()
+  // 个人云盘：id -> 行
+  const driveRows = new Map<string, DriveItemRow>()
   // 通话/会议：id -> 行
   const callRows = new Map<string, CallRow>()
   // 参与者：`${callId}:${userId}` -> 行
@@ -2023,6 +2035,159 @@ export function createFakeRepos(): Repos {
     }
   }
 
+  const calendar: CalendarRepo = {
+    async create(input: CalendarEventCreateInput): Promise<CalendarEventRow> {
+      const now = new Date()
+      const row: CalendarEventRow = {
+        id: randomUUID(),
+        ownerId: input.ownerId,
+        title: input.title,
+        description: input.description,
+        location: input.location,
+        startAt: input.startAt,
+        endAt: input.endAt,
+        allDay: input.allDay,
+        remindMinutes: input.remindMinutes,
+        createdAt: now,
+        updatedAt: now
+      }
+      calendarRows.set(row.id, row)
+      return { ...row }
+    },
+
+    async findById(id: string): Promise<CalendarEventRow | null> {
+      const row = calendarRows.get(id)
+      return row === undefined ? null : { ...row }
+    },
+
+    async listInRange(ownerId: string, from: Date, to: Date): Promise<CalendarEventRow[]> {
+      return [...calendarRows.values()]
+        .filter(
+          (row) =>
+            row.ownerId === ownerId &&
+            row.startAt.getTime() < to.getTime() &&
+            row.endAt.getTime() > from.getTime()
+        )
+        .sort(
+          (a, b) =>
+            a.startAt.getTime() - b.startAt.getTime() || a.id.localeCompare(b.id)
+        )
+        .map((row) => ({ ...row }))
+    },
+
+    async update(id: string, patch: CalendarEventPatch): Promise<CalendarEventRow | null> {
+      const row = calendarRows.get(id)
+      if (row === undefined) return null
+      if (patch.title !== undefined) row.title = patch.title
+      if (patch.description !== undefined) row.description = patch.description
+      if (patch.location !== undefined) row.location = patch.location
+      if (patch.startAt !== undefined) row.startAt = patch.startAt
+      if (patch.endAt !== undefined) row.endAt = patch.endAt
+      if (patch.allDay !== undefined) row.allDay = patch.allDay
+      if (patch.remindMinutes !== undefined) row.remindMinutes = patch.remindMinutes
+      row.updatedAt = new Date()
+      return { ...row }
+    },
+
+    async remove(id: string): Promise<boolean> {
+      return calendarRows.delete(id)
+    }
+  }
+
+  const drive: DriveRepo = {
+    async create(input: DriveItemCreateInput): Promise<DriveItemRow> {
+      const now = new Date()
+      const row: DriveItemRow = {
+        id: randomUUID(),
+        ownerId: input.ownerId,
+        parentId: input.parentId,
+        kind: input.kind,
+        name: input.name,
+        size: input.size,
+        mime: input.mime,
+        objectKey: input.objectKey,
+        deletedAt: null,
+        createdAt: now,
+        updatedAt: now
+      }
+      driveRows.set(row.id, row)
+      return { ...row }
+    },
+
+    async findById(id: string): Promise<DriveItemRow | null> {
+      const row = driveRows.get(id)
+      return row === undefined ? null : { ...row }
+    },
+
+    async listChildren(
+      ownerId: string,
+      parentId: string | null,
+      includeDeleted = false
+    ): Promise<DriveItemRow[]> {
+      return [...driveRows.values()]
+        .filter(
+          (row) =>
+            row.ownerId === ownerId &&
+            row.parentId === parentId &&
+            (includeDeleted || row.deletedAt === null)
+        )
+        .sort((a, b) => a.kind.localeCompare(b.kind) || a.name.localeCompare(b.name) || a.id.localeCompare(b.id))
+        .map((row) => ({ ...row }))
+    },
+
+    async listAll(ownerId: string): Promise<DriveItemRow[]> {
+      return [...driveRows.values()]
+        .filter((row) => row.ownerId === ownerId)
+        .sort(
+          (a, b) => a.createdAt.getTime() - b.createdAt.getTime() || a.id.localeCompare(b.id)
+        )
+        .map((row) => ({ ...row }))
+    },
+
+    async update(id: string, patch: DriveItemPatch): Promise<DriveItemRow | null> {
+      const row = driveRows.get(id)
+      if (row === undefined) return null
+      if (patch.name !== undefined) row.name = patch.name
+      if (patch.parentId !== undefined) row.parentId = patch.parentId
+      row.updatedAt = new Date()
+      return { ...row }
+    },
+
+    async softDeleteMany(ids: string[], deletedAt: Date): Promise<number> {
+      let count = 0
+      for (const id of ids) {
+        const row = driveRows.get(id)
+        if (row !== undefined && row.deletedAt === null) {
+          row.deletedAt = deletedAt
+          row.updatedAt = deletedAt
+          count += 1
+        }
+      }
+      return count
+    },
+
+    async restoreMany(ids: string[]): Promise<number> {
+      let count = 0
+      for (const id of ids) {
+        const row = driveRows.get(id)
+        if (row !== undefined && row.deletedAt !== null) {
+          row.deletedAt = null
+          row.updatedAt = new Date()
+          count += 1
+        }
+      }
+      return count
+    },
+
+    async deleteMany(ids: string[]): Promise<number> {
+      let count = 0
+      for (const id of ids) {
+        if (driveRows.delete(id)) count += 1
+      }
+      return count
+    }
+  }
+
   return {
     users,
     sessions,
@@ -2041,6 +2206,8 @@ export function createFakeRepos(): Repos {
     bots,
     apps,
     calls,
+    calendar,
+    drive,
     audit
   }
 }

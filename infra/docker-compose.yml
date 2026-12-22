@@ -52,6 +52,8 @@ services:
       MINIO_ACCESS_KEY: ${MINIO_ACCESS_KEY:?MINIO_ACCESS_KEY 未设置}
       MINIO_SECRET_KEY: ${MINIO_SECRET_KEY:?MINIO_SECRET_KEY 未设置}
       MINIO_BUCKET: ${MINIO_BUCKET:-im-attachments}
+      # 后端功能插件启用清单（逗号分隔，如 calendar,drive）；留空 = 全部启用
+      IM_PLUGINS: ${IM_PLUGINS:-}
       # 外部机器人 webhook 白名单（逗号分隔的 host:port）。
       # 为空 = 外部机器人功能关闭：创建 external 机器人返回 400，已有机器人不投递。
       # 绝不要填成通配或公网任意地址，这是 SSRF 的唯一防线。
