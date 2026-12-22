@@ -6,6 +6,7 @@ import '../calls/calls_page.dart';
 import '../chat/conversations_page.dart';
 import '../contacts/contacts_page.dart';
 import '../me/me_page.dart';
+import '../workbench/workbench_page.dart';
 
 class HomePage extends StatefulWidget {
   const HomePage({super.key});
@@ -27,7 +28,8 @@ class _HomePageState extends State<HomePage> {
         index: _index,
         children: [
           const ConversationsPage(),
-          CallsPage(active: _index == 1),
+          WorkbenchPage(onOpenTab: (i) => setState(() => _index = i)),
+          CallsPage(active: _index == 2),
           const ContactsPage(),
           const MePage(),
         ],
@@ -39,6 +41,7 @@ class _HomePageState extends State<HomePage> {
         child: NavigationBar(
           selectedIndex: _index,
           onDestinationSelected: (i) => setState(() => _index = i),
+          labelBehavior: NavigationDestinationLabelBehavior.alwaysShow,
           destinations: [
             NavigationDestination(
               icon: Badge(
@@ -52,6 +55,11 @@ class _HomePageState extends State<HomePage> {
                 child: const Icon(Icons.chat_bubble_rounded),
               ),
               label: '消息',
+            ),
+            const NavigationDestination(
+              icon: Icon(Icons.dashboard_customize_outlined),
+              selectedIcon: Icon(Icons.dashboard_customize_rounded),
+              label: '工作台',
             ),
             NavigationDestination(
               icon: Badge(

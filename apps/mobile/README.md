@@ -50,6 +50,23 @@ flutter build apk --debug
 flutter build ipa   # 需要 macOS + Xcode + 签名配置
 ```
 
+## 工作台插件扩展
+
+底部导航「工作台」由插件注册表驱动，壳层 `WorkbenchPage` 不硬编码业务入口：
+
+- 契约：`lib/features/workbench/workbench_plugin.dart`
+  - `WorkbenchPlugin`：区块级插件（自定义整个区块，如概览、智能助手、待办）；
+  - `WorkbenchActionPlugin`：动作级插件（`slot: tools` 渲染为宫格，`slot: platform` 渲染为列表）；
+  - `WorkbenchContext`：壳层注入 `AppState`、切 Tab 回调、刷新序号、平台外链打开能力。
+- 注册：`lib/features/workbench/workbench_registry.dart` 的 `createDefaultWorkbenchRegistry()`；
+  内置插件位于 `lib/features/workbench/plugins/`（`overview`、`quick_tools`、`assistants`、`todos`、`platform_links`、`builtin_actions`）。
+- 新增工作台功能：
+  1. 实现 `WorkbenchActionPlugin`（工具/平台入口）或 `WorkbenchPlugin`（自定义区块）；
+  2. 在 `createDefaultWorkbenchRegistry()` 中注册；
+  3. 需要权限控制的插件重写 `isVisible(ctx)`（例如管理后台仅 `me.isAdmin` 可见）；
+  4. 工作台支持 `WorkbenchPage(registry: customRegistry)` 注入自定义注册表，便于测试或按环境裁剪。
+- 已内置插件：工作台概览（未读消息/未接来电/待办统计）、常用工具（发起会议、搜索消息、通话记录、通知设置、群公告、群待办、群文件、通讯录）、智能助手（读取通讯录 bot 账号）、我的待办（聚合群待办）、零号员工平台（AI 专家市场、智能体、知识库、模型网关、管理员可见的管理后台）。
+
 ## Web / Edge 调试
 
 Web 端除 UI 预览外，已支持同源代理下的 SSO 登录、REST 与 WebSocket（浏览器 Cookie 会话）。

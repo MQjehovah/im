@@ -48,6 +48,7 @@ class AppState extends ChangeNotifier {
   final Map<String, PresenceEntry> presence = {};
   NotificationSettings notificationSettings = const NotificationSettings();
   double? uploadProgress;
+  int pendingTodoCount = 0;
   List<CallHistoryItem> callHistory = [];
   String? callHistoryNextCursor;
   int unseenMissedCount = 0;
@@ -178,6 +179,7 @@ class AppState extends ChangeNotifier {
     wsState = WsConnectionState.idle;
     _connectedOnce = false;
     presence.clear();
+    pendingTodoCount = 0;
     notificationSettings = const NotificationSettings();
     callHistory = [];
     callHistoryNextCursor = null;
@@ -531,6 +533,13 @@ class AppState extends ChangeNotifier {
       unseenMissedCount = await api.markMissedCallsSeen();
       _notify();
     } catch (_) {}
+  }
+
+  void setPendingTodoCount(int count) {
+    final next = count < 0 ? 0 : count;
+    if (pendingTodoCount == next) return;
+    pendingTodoCount = next;
+    _notify();
   }
 
   // ------------------------------------------------------------------ //

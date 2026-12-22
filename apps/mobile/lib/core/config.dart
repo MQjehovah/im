@@ -24,6 +24,17 @@ class AppConfig {
     return 'https://ai.xzrobot.com/im';
   }
 
+  static const String platformOrigin = String.fromEnvironment(
+    'IM_PLATFORM_ORIGIN',
+    defaultValue: 'https://ai.xzrobot.com',
+  );
+
+  static String platformUrl(String path) {
+    final origin = platformOrigin.replaceAll(RegExp(r'/+$'), '');
+    final p = path.startsWith('/') ? path : '/$path';
+    return '$origin$p';
+  }
+
   static const String ssoIssuer = String.fromEnvironment(
     'IM_SSO_ISSUER',
     defaultValue: 'https://auth.xzrobot.com',
