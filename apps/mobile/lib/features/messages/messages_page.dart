@@ -201,17 +201,19 @@ class _SegmentedTab extends StatelessWidget {
             if (badge > 0) ...[
               const SizedBox(width: 5),
               Container(
-                constraints: const BoxConstraints(minWidth: 17),
-                padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
+                height: 18,
+                constraints: const BoxConstraints(minWidth: 18),
+                padding: const EdgeInsets.symmetric(horizontal: 5),
                 decoration: BoxDecoration(
                   color: label == '消息' ? AppColors.accent : AppColors.danger,
-                  borderRadius: BorderRadius.circular(10),
+                  borderRadius: BorderRadius.circular(9),
                 ),
                 alignment: Alignment.center,
                 child: Text(
                   badge > 99 ? '99+' : '$badge',
                   style: const TextStyle(
                     fontSize: 10,
+                    height: 1.1,
                     color: Colors.white,
                     fontWeight: FontWeight.w700,
                   ),
