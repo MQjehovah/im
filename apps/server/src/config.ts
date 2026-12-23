@@ -159,6 +159,10 @@ const envSchema = z.object({
   // 后端插件上游地址（默认走公网同域名；容器内可访问）
   IM_RAG_BASE_URL: z.preprocess(emptyToUndefined, z.string().min(1).optional()),
   IM_AGENT_BASE_URL: z.preprocess(emptyToUndefined, z.string().min(1).optional()),
+  // 每日工作台 AI 分析：直连平台模型网关（OpenAI 兼容），不占用用户 Agent worker
+  IM_DAILY_AI_BASE_URL: z.preprocess(emptyToUndefined, z.string().min(1).optional()),
+  IM_DAILY_AI_API_KEY: z.preprocess(emptyToUndefined, z.string().min(1).optional()),
+  IM_DAILY_AI_MODEL: z.preprocess(emptyToUndefined, z.string().min(1).optional()),
   // 服务端调用 SSO token 端点地址（缺省为 SSO_ISSUER + /token）
   IM_SSO_TOKEN_URL: z.preprocess(emptyToUndefined, z.string().min(1).optional())
 })
@@ -231,8 +235,17 @@ export interface Config {
   ragBaseUrl: string
   /** 后端插件访问零号员工 Agent 的基地址（默认 https://ai.xzrobot.com/agent） */
   agentBaseUrl: string
+  /** 每日工作台 AI 直连平台模型网关（OpenAI 兼容）；apiKey 为空时自动使用规则版简报 */
+  dailyAi: DailyAiConfig
   /** 服务端调用 SSO /token 的地址（缺省 SSO_ISSUER + /token） */
   ssoTokenUrl: string
+}
+
+export interface DailyAiConfig {
+  /** OpenAI 兼容基地址（带 /v1，不含末尾斜杠） */
+  baseUrl: string
+  apiKey: string | null
+  model: string
 }
 
 /** LiveKit 接入配置：客户端地址、服务端 API 地址与 API 密钥对 */
@@ -446,6 +459,13 @@ export function loadConfig(env: NodeJS.ProcessEnv): Config {
     imPlugins: parsePluginIds(values.IM_PLUGINS),
     ragBaseUrl: trimTrailingSlash(values.IM_RAG_BASE_URL ?? 'https://ai.xzrobot.com/rag'),
     agentBaseUrl: trimTrailingSlash(values.IM_AGENT_BASE_URL ?? 'https://ai.xzrobot.com/agent'),
+    dailyAi: {
+      baseUrl: trimTrailingSlash(
+        values.IM_DAILY_AI_BASE_URL ?? 'https://ai.xzrobot.com/gateway/api/v1'
+      ),
+      apiKey: values.IM_DAILY_AI_API_KEY ?? null,
+      model: values.IM_DAILY_AI_MODEL ?? 'deepseek-flash'
+    },
     ssoTokenUrl:
       values.IM_SSO_TOKEN_URL ??
       `${trimTrailingSlash(values.SSO_ISSUER)}/token`

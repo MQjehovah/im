@@ -5,10 +5,11 @@ import AppIcon from '../AppIcon.vue'
 import {
   dailyGreeting,
   formatDailyDate,
-  type DailyBrief
+  type DailyBrief,
+  type DailyChatMessage
 } from '../../lib/daily.ts'
 import { formatMessageTime } from '../../lib/messageTime.ts'
-import { agentApi } from '../../lib/workbenchApi.ts'
+import { dailyApi } from '../../lib/dailyApi.ts'
 
 /**
  * 工作台置顶 AI 助手：
@@ -47,7 +48,6 @@ const updatedLabel = computed(() => {
 
 const input = ref('')
 const asking = ref(false)
-const sessionId = ref<string | null>(null)
 const messages = ref<ChatMessage[]>([])
 const chatBox = ref<HTMLElement | null>(null)
 let nextMessageId = 1
@@ -69,17 +69,19 @@ function messageOf(err: unknown): string {
 async function ask(rawText?: string): Promise<void> {
   const text = (rawText ?? input.value).trim()
   if (text === '' || asking.value) return
+  const history: DailyChatMessage[] = messages.value
+    .filter((item) => item.error !== true)
+    .map((item) => ({ role: item.role, content: item.content }))
   messages.value.push({ id: nextMessageId++, role: 'user', content: text })
   if (rawText === undefined) input.value = ''
   asking.value = true
   void scrollChatToBottom()
   try {
-    const result = await agentApi.ask(text, sessionId.value)
-    if (result.sessionId !== '') sessionId.value = result.sessionId
+    const content = await dailyApi.ask(text, history)
     messages.value.push({
       id: nextMessageId++,
       role: 'assistant',
-      content: result.content.trim() === '' ? 'AI 没有返回内容，请换个说法再试。' : result.content
+      content: content.trim() === '' ? 'AI 没有返回内容，请换个说法再试。' : content
     })
   } catch (err) {
     messages.value.push({
@@ -100,7 +102,6 @@ function openFullAgent(): void {
 
 function clearChat(): void {
   messages.value = []
-  sessionId.value = null
 }
 
 function onInputKeydown(event: KeyboardEvent): void {

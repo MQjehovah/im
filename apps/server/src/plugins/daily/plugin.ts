@@ -1,16 +1,19 @@
-import { createHash, randomUUID } from 'node:crypto'
+import { createHash } from 'node:crypto'
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify'
 import { requireSession } from '../../auth/session.ts'
 import { ChatError } from '../../chat/errors.ts'
 import type { ImPlugin, ImPluginContext } from '../types.ts'
-import { deleteAgentSession, streamAgentChat } from '../agent/stream.ts'
+import { callDailyAi, type DailyAiMessage } from './ai.ts'
 import { applyAiInsight, buildAgentPrompt, buildRuleBrief, parseAiInsight } from './analyze.ts'
 import { collectDailyFacts } from './context.ts'
+import { shanghaiTimeLabel } from './time.ts'
 import type { DailyBriefPayload, DailyFacts } from './types.ts'
 
 /** 同一用户当天简报缓存有效期：事实未变化时 30 分钟内直接命中，避免反复调用模型 */
 const CACHE_TTL_MS = 30 * 60 * 1000
-const AI_TIMEOUT_MS = 90_000
+const AI_TIMEOUT_MS = 45_000
+const ASK_TIMEOUT_MS = 30_000
+const ASK_HISTORY_LIMIT = 6
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
@@ -87,32 +90,26 @@ async function generateBrief(
   const generatedAt = new Date()
   let payload = buildRuleBrief(facts, generatedAt)
 
-  // 有 Agent 托管令牌时再尝试 AI 分析；任何失败都自动保留规则版
+  // 直连模型网关做结构化分析（不经 Agent worker）；任何失败都自动保留规则版
   try {
-    const prompt = buildAgentPrompt(facts)
-    const tempSessionId = `web:im-${userId}:daily-${facts.date}-${randomUUID().slice(0, 8)}`
-    let answer = ''
-    try {
-      const result = await streamAgentChat(ctx, userId, {
-        message: prompt,
-        sessionId: tempSessionId,
-        timeoutMs: AI_TIMEOUT_MS
-      })
-      answer = result.content
-    } finally {
-      // 每日分析只是后台任务，不把临时会话留在用户的 Agent 历史里
-      await deleteAgentSession(ctx, userId, tempSessionId)
-    }
-    const insight = answer === '' ? null : parseAiInsight(answer)
+    const answer = await callDailyAi(
+      ctx,
+      [{ role: 'user', content: buildAgentPrompt(facts) }],
+      { maxTokens: 1500, timeoutMs: AI_TIMEOUT_MS }
+    )
+    const insight = parseAiInsight(answer)
     if (insight !== null) {
       payload = applyAiInsight(payload, insight)
     } else {
       ctx.log({ userId, date: facts.date }, '每日简报 AI 回答不是合法 JSON，已使用规则版')
     }
   } catch (error) {
-    const code = error instanceof ChatError ? error.status : 0
     ctx.log(
-      { userId, date: facts.date, code },
+      {
+        userId,
+        date: facts.date,
+        reason: error instanceof Error ? error.message.slice(0, 80) : 'unknown'
+      },
       '每日简报 AI 分析不可用，已使用规则版'
     )
   }
@@ -129,10 +126,83 @@ async function generateBrief(
   return payload
 }
 
+function askContext(brief: DailyBriefPayload): Record<string, unknown> {
+  return {
+    date: brief.date,
+    headline: brief.headline,
+    focus: brief.focus.map((item) => ({
+      type: item.type,
+      title: item.title,
+      reason: item.reason
+    })),
+    todos: brief.todos.map((item) => ({
+      id: item.id,
+      text: item.text,
+      conversation: item.conversationName,
+      role: item.role === 'assignee' ? '指派给我' : '我创建',
+      priority: item.priority,
+      reason: item.reason
+    })),
+    importantEvents: brief.importantEvents.map((item) => ({
+      id: item.id,
+      type: item.type,
+      title: item.title,
+      detail: item.detail,
+      reason: item.reason
+    })),
+    meetings: brief.meetings.map((item) => ({
+      id: item.id,
+      source: item.source,
+      title: item.title,
+      time: item.allDay
+        ? '全天'
+        : `${shanghaiTimeLabel(new Date(item.startAt))}${item.endAt === null ? '' : `-${shanghaiTimeLabel(new Date(item.endAt))}`}`,
+      location: item.location,
+      status: item.status,
+      tip: item.tip
+    })),
+    summary: brief.summary.text,
+    suggestions: brief.summary.suggestions,
+    stats: brief.stats
+  }
+}
+
+/** 模型不可用时的本地规则回答：仍然基于今日真实简报回答，页面不报错 */
+function buildAskFallback(brief: DailyBriefPayload, message: string): string {
+  if (/总结|小结|汇总/.test(message)) {
+    const suggestions = brief.summary.suggestions
+    return [brief.summary.text, ...suggestions.map((item) => `- ${item}`)].join('\n')
+  }
+  if (/会议|日程|安排/.test(message)) {
+    if (brief.meetings.length === 0) return '今天没有会议或日程安排，可以专注处理待办事项。'
+    return [
+      '今天的会议与日程：',
+      ...brief.meetings.map((item) => {
+        const time = item.allDay
+          ? '全天'
+          : `${shanghaiTimeLabel(new Date(item.startAt))}${item.endAt === null ? '' : `-${shanghaiTimeLabel(new Date(item.endAt))}`}`
+        const tail = [item.location, item.tip].filter((part) => part !== '').join(' · ')
+        return `- ${time} ${item.title}${tail === '' ? '' : `（${tail}）`}`
+      })
+    ].join('\n')
+  }
+  if (/先做|优先|重点|最重|安排/.test(message)) {
+    if (brief.focus.length === 0) return `${brief.headline}\n\n${brief.summary.text}`
+    return [
+      '建议按这个顺序推进：',
+      ...brief.focus.map((item, index) => `${index + 1}. ${item.title}${item.reason === '' ? '' : `：${item.reason}`}`),
+      ...(brief.summary.suggestions.length > 0 ? ['', '补充建议：', ...brief.summary.suggestions.map((item) => `- ${item}`)] : [])
+    ].join('\n')
+  }
+  const lines = [brief.headline, brief.summary.text, ...brief.summary.suggestions.map((item) => `- ${item}`)]
+  return lines.filter((line) => line !== '').join('\n')
+}
+
 /**
  * 每日工作台插件：
  * - GET  /api/daily/today    轻量聚合事实并比对指纹；30 分钟内且事实未变化时直接返回缓存
  * - POST /api/daily/refresh  强制重新生成
+ * - POST /api/daily/ask      置顶 AI 助手问答：基于今日真实工作内容直连模型网关，快速返回
  */
 export function registerDailyRoutes(app: FastifyInstance, ctx: ImPluginContext): void {
   const auth = requireSession(ctx.repos)
@@ -149,21 +219,22 @@ export function registerDailyRoutes(app: FastifyInstance, ctx: ImPluginContext):
     return task
   }
 
+  const loadToday = async (userId: string, now: Date): Promise<DailyBriefPayload> => {
+    const facts = await collectDailyFacts(ctx.repos, userId, now)
+    const revision = factsRevision(facts)
+    const cached = await ctx.repos.dailyBriefs.findByUserDate(userId, facts.date)
+    if (cached !== null && now.getTime() - cached.generatedAt.getTime() < CACHE_TTL_MS) {
+      const entry = unpackCached(cached.payload)
+      if (entry !== null && entry.revision === revision) return entry.payload
+    }
+    return generate(userId, facts)
+  }
+
   app.get('/api/daily/today', { preHandler: auth }, async (request, reply) => {
     const user = request.imUser
     if (user === undefined) return reply.code(401).send({ error: '未登录' })
     try {
-      const now = new Date()
-      const facts = await collectDailyFacts(ctx.repos, user.id, now)
-      const revision = factsRevision(facts)
-      const cached = await ctx.repos.dailyBriefs.findByUserDate(user.id, facts.date)
-      if (cached !== null && now.getTime() - cached.generatedAt.getTime() < CACHE_TTL_MS) {
-        const entry = unpackCached(cached.payload)
-        if (entry !== null && entry.revision === revision) {
-          return reply.send(entry.payload)
-        }
-      }
-      const payload = await generate(user.id, facts)
+      const payload = await loadToday(user.id, new Date())
       return reply.send(payload)
     } catch (error) {
       return sendDailyError(request, reply, error)
@@ -177,6 +248,56 @@ export function registerDailyRoutes(app: FastifyInstance, ctx: ImPluginContext):
       const facts = await collectDailyFacts(ctx.repos, user.id, new Date())
       const payload = await generate(user.id, facts)
       return reply.send(payload)
+    } catch (error) {
+      return sendDailyError(request, reply, error)
+    }
+  })
+
+  app.post('/api/daily/ask', { preHandler: auth }, async (request, reply) => {
+    const user = request.imUser
+    if (user === undefined) return reply.code(401).send({ error: '未登录' })
+    try {
+      const body = isRecord(request.body) ? request.body : {}
+      const rawMessage = body.message
+      const message = typeof rawMessage === 'string' ? rawMessage.trim() : ''
+      if (message === '') throw new ChatError('消息内容不能为空', 400)
+      if (Array.from(message).length > 1000) throw new ChatError('消息内容过长', 400)
+
+      const history: DailyAiMessage[] = []
+      if (Array.isArray(body.history)) {
+        for (const entry of body.history.slice(-ASK_HISTORY_LIMIT)) {
+          if (!isRecord(entry)) continue
+          if (entry.role !== 'user' && entry.role !== 'assistant') continue
+          if (typeof entry.content !== 'string') continue
+          const content = entry.content.trim().slice(0, 600)
+          if (content === '') continue
+          history.push({ role: entry.role, content })
+        }
+      }
+
+      const brief = await loadToday(user.id, new Date())
+      const system: DailyAiMessage = {
+        role: 'system',
+        content: [
+          '你是企业 IM 工作台的 AI 助手，负责基于员工今天的真实工作内容回答问题并给出可执行建议。',
+          '要求：只使用下面提供的事实，不要编造不存在的事项或 ID；用中文回答，简洁清晰，必要时分点。',
+          `今日工作内容（JSON）：${JSON.stringify(askContext(brief))}`
+        ].join('\n')
+      }
+      try {
+        const content = await callDailyAi(
+          ctx,
+          [system, ...history, { role: 'user', content: message }],
+          { maxTokens: 900, timeoutMs: ASK_TIMEOUT_MS }
+        )
+        return reply.send({ content })
+      } catch (error) {
+        ctx.log(
+          { userId: user.id, reason: error instanceof Error ? error.message.slice(0, 80) : 'unknown' },
+          'AI 助手回答不可用，已使用规则版'
+        )
+        return reply.send({ content: buildAskFallback(brief, message) })
+      }
     } catch (error) {
       return sendDailyError(request, reply, error)
     }

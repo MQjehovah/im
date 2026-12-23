@@ -68,6 +68,11 @@ export interface DailyFocus {
   reason: string
 }
 
+export interface DailyChatMessage {
+  role: 'user' | 'assistant'
+  content: string
+}
+
 export interface DailyBrief {
   date: string
   timezone: string

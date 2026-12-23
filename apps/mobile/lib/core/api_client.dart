@@ -1099,6 +1099,26 @@ class ApiClient {
     return DailyBrief.fromJson(Map<String, dynamic>.from(data));
   }
 
+  /// 工作台置顶 AI 助手问答：服务端基于今日简报直连模型网关，失败时返回规则版回答。
+  Future<String> askDailyAssistant(
+    String message, {
+    List<Map<String, String>> history = const [],
+  }) async {
+    final data = await _request(
+      'POST',
+      '/api/daily/ask',
+      body: {
+        'message': message,
+        'history': history.length > 6 ? history.sublist(history.length - 6) : history,
+      },
+      timeout: const Duration(seconds: 90),
+    );
+    if (data is Map && data['content'] is String) {
+      return data['content'] as String;
+    }
+    throw const ApiException(500, 'AI 助手响应格式有误');
+  }
+
   // ------------------------------------------------------------------ //
   //  日程
   // ------------------------------------------------------------------ //

@@ -70,7 +70,6 @@ class _DailyWorkbenchSectionState extends State<_DailyWorkbenchSection> {
   String? _completingTodoId;
 
   bool _asking = false;
-  String? _sessionId;
   final List<_ChatEntry> _messages = [];
 
   @override
@@ -112,6 +111,10 @@ class _DailyWorkbenchSectionState extends State<_DailyWorkbenchSection> {
   Future<void> _ask([String? rawText]) async {
     final text = (rawText ?? _inputController.text).trim();
     if (text.isEmpty || _asking) return;
+    final history = _messages
+        .where((item) => !item.isError)
+        .map((item) => <String, String>{'role': item.role, 'content': item.content})
+        .toList();
     if (rawText == null) _inputController.clear();
     setState(() {
       _messages.add(_ChatEntry(role: 'user', content: text));
@@ -119,16 +122,18 @@ class _DailyWorkbenchSectionState extends State<_DailyWorkbenchSection> {
     });
     _scrollChatToBottom();
     try {
-      final result = await widget.ctx.app.api.askAgent(text, sessionId: _sessionId);
+      final content = await widget.ctx.app.api.askDailyAssistant(
+        text,
+        history: history,
+      );
       if (!mounted) return;
-      if (result.sessionId.isNotEmpty) _sessionId = result.sessionId;
       setState(() {
         _messages.add(
           _ChatEntry(
             role: 'assistant',
-            content: result.content.trim().isEmpty
+            content: content.trim().isEmpty
                 ? 'AI 没有返回内容，请换个说法再试。'
-                : result.content,
+                : content,
           ),
         );
       });
@@ -568,7 +573,6 @@ class _DailyWorkbenchSectionState extends State<_DailyWorkbenchSection> {
                     : () {
                         setState(() {
                           _messages.clear();
-                          _sessionId = null;
                         });
                       },
                 child: const Padding(

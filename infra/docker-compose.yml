@@ -57,6 +57,9 @@ services:
       # 后端插件上游地址（默认走公网同域名）
       IM_RAG_BASE_URL: ${IM_RAG_BASE_URL:-https://ai.xzrobot.com/rag}
       IM_AGENT_BASE_URL: ${IM_AGENT_BASE_URL:-https://ai.xzrobot.com/agent}
+      IM_DAILY_AI_BASE_URL: ${IM_DAILY_AI_BASE_URL:-https://ai.xzrobot.com/gateway/api/v1}
+      IM_DAILY_AI_API_KEY: ${IM_DAILY_AI_API_KEY:-}
+      IM_DAILY_AI_MODEL: ${IM_DAILY_AI_MODEL:-deepseek-flash}
       IM_SSO_TOKEN_URL: ${IM_SSO_TOKEN_URL:-}
       # 外部机器人 webhook 白名单（逗号分隔的 host:port）。
       # 为空 = 外部机器人功能关闭：创建 external 机器人返回 400，已有机器人不投递。
