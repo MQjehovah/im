@@ -1,39 +1,39 @@
-import 'package:flutter/material.dart';
+﻿import 'package:flutter/material.dart';
 
 import '../../../core/models.dart';
 import '../../../theme/app_theme.dart';
 import '../workbench_plugin.dart';
 
-/// 零号员工工作台插件：通过 IM 后端 `agent` 插件获取 Agent 状态与最近会话。
-class ZeroEmployeePlugin extends WorkbenchPlugin {
+/// Agent 工作台插件（零号员工）：通过 IM 后端 `agent` 插件获取状态与最近会话。
+class AgentPlugin extends WorkbenchPlugin {
   @override
   String get id => 'core.agent';
 
   @override
-  String get name => '零号员工';
+  String get name => 'Agent';
 
   @override
   int get order => 12;
 
   @override
   Widget build(BuildContext context, WorkbenchContext ctx) {
-    return _ZeroEmployeeSection(
+    return _AgentSection(
       key: ValueKey('agent-${ctx.refreshTick}'),
       ctx: ctx,
     );
   }
 }
 
-class _ZeroEmployeeSection extends StatefulWidget {
+class _AgentSection extends StatefulWidget {
   final WorkbenchContext ctx;
 
-  const _ZeroEmployeeSection({super.key, required this.ctx});
+  const _AgentSection({super.key, required this.ctx});
 
   @override
-  State<_ZeroEmployeeSection> createState() => _ZeroEmployeeSectionState();
+  State<_AgentSection> createState() => _AgentSectionState();
 }
 
-class _ZeroEmployeeSectionState extends State<_ZeroEmployeeSection> {
+class _AgentSectionState extends State<_AgentSection> {
   bool _loading = true;
   bool _unavailable = false;
   ZeroEmployeeStatus? _status;
@@ -78,13 +78,13 @@ class _ZeroEmployeeSectionState extends State<_ZeroEmployeeSection> {
       final model = status.model.trim();
       final toolPart = status.toolCount > 0 ? ' · ${status.toolCount} 个工具' : '';
       return model.isEmpty
-          ? '$stateLabel$toolPart'
-          : '$stateLabel · $model$toolPart';
+          ? '零号员工 · $stateLabel$toolPart'
+          : '零号员工 · $stateLabel · $model$toolPart';
     }
     if (_unavailable) {
-      return '7×24 在线 AI 同事 · 重新登录企业账号后可使用插件能力';
+      return '零号员工 · 重新登录企业账号后可使用插件能力';
     }
-    return '7×24 在线 AI 同事 · 对话、写作、查数、总结';
+    return '零号员工 · 7×24 在线 AI 同事 · 对话、写作、查数、总结';
   }
 
   @override
@@ -134,7 +134,7 @@ class _ZeroEmployeeSectionState extends State<_ZeroEmployeeSection> {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     const Text(
-                      '零号员工',
+                      'Agent',
                       style: TextStyle(
                         fontSize: 17,
                         fontWeight: FontWeight.w800,

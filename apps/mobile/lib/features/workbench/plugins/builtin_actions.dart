@@ -76,11 +76,11 @@ class DriveAction extends WorkbenchActionPlugin {
   }
 }
 
-class ZeroEmployeeAction extends WorkbenchActionPlugin {
+class AgentToolAction extends WorkbenchActionPlugin {
   @override
   String get id => 'tools.agent';
   @override
-  String get title => '零号员工';
+  String get title => 'Agent';
   @override
   String get slot => 'tools';
   @override
@@ -294,7 +294,7 @@ class AgentAction extends _PlatformLinkAction {
   @override
   String get id => 'platform.agent';
   @override
-  String get title => '零号员工';
+  String get title => 'Agent';
   @override
   String get subtitle => '7×24 在线 AI 同事 · 对话与工作流';
   @override

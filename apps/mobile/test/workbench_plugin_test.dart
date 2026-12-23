@@ -65,7 +65,7 @@ void main() {
       expect(platform.map((a) => a.id), contains('platform.admin'));
       expect(
         platform.firstWhere((a) => a.id == 'platform.agent').title,
-        '零号员工',
+        'Agent',
       );
     },
   );

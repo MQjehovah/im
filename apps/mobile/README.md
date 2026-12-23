@@ -1,4 +1,4 @@
-# 公司 IM Flutter 手机端（Android / iOS）
+﻿# 公司 IM Flutter 手机端（Android / iOS）
 
 复用公司 IM 现有 REST + WebSocket 协议，支持 Android 与 iOS。
 
@@ -66,7 +66,7 @@ flutter build ipa   # 需要 macOS + Xcode + 签名配置
   - `WorkbenchActionPlugin`：动作级插件（`slot: tools` 渲染为宫格，`slot: platform` 渲染为列表）；
   - `WorkbenchContext`：壳层注入 `AppState`、切 Tab 回调、刷新序号、平台外链打开能力。
 - 注册：`lib/features/workbench/workbench_registry.dart` 的 `createDefaultWorkbenchRegistry()`；
-  内置插件位于 `lib/features/workbench/plugins/`（`overview`、`zero_employee`（插件 id `core.agent`）、`quick_tools`、`notes`、`schedule`、`drive`、`assistants`、`todos`、`platform_links`、`builtin_actions`）。
+  内置插件位于 `lib/features/workbench/plugins/`（`overview`、`agent`（插件 id `core.agent`）、`quick_tools`、`notes`、`schedule`、`drive`、`assistants`、`todos`、`platform_links`、`builtin_actions`）。
 - 新增工作台功能：
   1. 实现 `WorkbenchActionPlugin`（工具/平台入口）或 `WorkbenchPlugin`（自定义区块）；
   2. 在 `createDefaultWorkbenchRegistry()` 中注册；

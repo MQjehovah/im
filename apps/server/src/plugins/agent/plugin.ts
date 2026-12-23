@@ -220,7 +220,7 @@ export function registerAgentPluginRoutes(
 
 export const agentPlugin: ImPlugin = {
   id: 'agent',
-  name: 'Agent',
+  name: 'agent',
   description: '零号员工 Agent：运行状态、会话历史与发起对话',
   register(app, ctx) {
     registerAgentPluginRoutes(app, ctx)
