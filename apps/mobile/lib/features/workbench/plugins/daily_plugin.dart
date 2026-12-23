@@ -397,16 +397,20 @@ class _DailyWorkbenchSectionState extends State<_DailyWorkbenchSection> {
             _buildChatPanel(context),
           ],
           const SizedBox(height: 11),
-          Wrap(
-            spacing: 6,
-            runSpacing: 6,
-            children: [
-              for (final prompt in _quickPrompts)
-                _AiPromptChip(
-                  label: prompt,
-                  onTap: _asking ? null : () => _ask(prompt),
-                ),
-            ],
+          SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            physics: const BouncingScrollPhysics(),
+            child: Row(
+              children: [
+                for (var i = 0; i < _quickPrompts.length; i++) ...[
+                  if (i > 0) const SizedBox(width: 6),
+                  _AiPromptChip(
+                    label: _quickPrompts[i],
+                    onTap: _asking ? null : () => _ask(_quickPrompts[i]),
+                  ),
+                ],
+              ],
+            ),
           ),
           const SizedBox(height: 10),
           _buildComposer(),
@@ -1449,19 +1453,23 @@ class _AiPromptChip extends StatelessWidget {
         child: Container(
           height: 27,
           padding: const EdgeInsets.symmetric(horizontal: 10),
-          alignment: Alignment.center,
           decoration: BoxDecoration(
             color: Colors.white.withValues(alpha: 0.13),
             borderRadius: BorderRadius.circular(999),
             border: Border.all(color: Colors.white.withValues(alpha: 0.18)),
           ),
-          child: Text(
-            label,
-            style: const TextStyle(
-              fontSize: 11.5,
-              fontWeight: FontWeight.w500,
-              color: Color(0xF0FFFFFF),
-            ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(
+                label,
+                style: const TextStyle(
+                  fontSize: 11.5,
+                  fontWeight: FontWeight.w500,
+                  color: Color(0xF0FFFFFF),
+                ),
+              ),
+            ],
           ),
         ),
       ),

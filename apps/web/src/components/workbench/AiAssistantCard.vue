@@ -574,12 +574,22 @@ function onInputKeydown(event: KeyboardEvent): void {
 /* 快捷问题 + 输入 */
 .ai-card__prompts {
   display: flex;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   gap: 6px;
+  padding-bottom: 2px;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scrollbar-width: none;
+  -webkit-overflow-scrolling: touch;
+}
+
+.ai-card__prompts::-webkit-scrollbar {
+  display: none;
 }
 
 .ai-card__prompt {
   height: 27px;
+  flex: none;
   padding: 0 10px;
   border: 1px solid rgba(255, 255, 255, 0.18);
   border-radius: var(--im-radius-full);
@@ -587,6 +597,7 @@ function onInputKeydown(event: KeyboardEvent): void {
   color: rgba(255, 255, 255, 0.94);
   font-size: 11.5px;
   font-weight: var(--im-weight-medium);
+  white-space: nowrap;
   transition: background-color var(--im-duration) var(--im-ease);
 }
 
