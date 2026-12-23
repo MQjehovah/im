@@ -1,11 +1,11 @@
 {
-  "name": "企业即时通讯",
-  "short_name": "IM",
-  "description": "公司内部即时通讯：单聊、群聊、图片与文件",
+  "name": "Rosiwit Talk",
+  "short_name": "Rosiwit Talk",
+  "description": "Rosiwit Talk · 企业即时通讯与 AI 工作台",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",
-  "theme_color": "#1668dc",
+  "theme_color": "#2563eb",
   "background_color": "#ffffff",
   "lang": "zh-CN",
   "icons": [

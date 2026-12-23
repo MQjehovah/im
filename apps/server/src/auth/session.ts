@@ -13,6 +13,9 @@ export const SESSION_COOKIE_NAME = 'im_sid'
 /** 登录事务 cookie 名：短期、只在认证端点回传，回调成功后立即清除 */
 export const OIDC_COOKIE_NAME = 'im_oidc'
 
+/** 本地登录（钉钉扫码）事务 cookie 名：与 OIDC 跳转登录事务隔离 */
+export const LOCAL_LOGIN_COOKIE_NAME = 'im_local_login'
+
 /**
  * 登录事务 cookie 的作用路径。
  *

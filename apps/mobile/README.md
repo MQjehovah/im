@@ -1,10 +1,10 @@
-﻿# 公司 IM Flutter 手机端（Android / iOS）
+﻿# Rosiwit Talk Flutter 客户端（Android / iOS / Web）
 
-复用公司 IM 现有 REST + WebSocket 协议，支持 Android 与 iOS。
+复用 Rosiwit Talk 现有 REST + WebSocket 协议，支持 Android、iOS 与 Web。
 
 ## 已实现
 
-- 企业 SSO 登录：OIDC 授权码 + PKCE，公共客户端 `im`，回调 `xzrobot-im://auth/callback`（Web 端为当前 origin）；调用 `/api/auth/desktop-exchange` 换取 IM 会话 `im_sid`，原生端使用 `flutter_secure_storage` 保存；
+- 企业 SSO 登录：Web 端在本地登录页完成账号密码 / 钉钉扫码（IM 后端 `/api/auth/local/*` 代调 SSO `/embedded/*`），成功后通过隐藏 iframe 同步 SSO 会话；原生端保留 OIDC 授权码 + PKCE，公共客户端 `im`，回调 `xzrobot-im://auth/callback`，调用 `/api/auth/desktop-exchange` 换取 IM 会话 `im_sid`，使用 `flutter_secure_storage` 保存；
 - 统一企业蓝白设计系统（`lib/theme/app_theme.dart`），覆盖登录、消息、聊天、通话、通讯录、工作台、我的、设置、笔记、日程、云盘与群信息页面；
 - 底部导航：消息 / 工作台 / 通讯录 / 我的；通话记录与消息合并：通话过程以系统消息/会议卡片出现在会话中，消息页右上角电话按钮进入完整通话记录与未接来电；
 - 会话列表：搜索入口、全部/未读/@我筛选、在线状态点、未读数、置顶/免打扰/未读标记、长按操作（置顶、免打扰、标记未读、删除会话）、下拉刷新与骨架屏；
@@ -145,15 +145,15 @@ node tool\web_dev_proxy.mjs 5273   # 终端 A
 - 托管 `build/web`；
 - `/im/*` 转发到 `https://ai.xzrobot.com/im/*`，并去掉响应 Cookie 的 `Secure` 属性；
 - `/im/ws` 转发到线上 WebSocket，并把 `Origin` 改写为 `https://ai.xzrobot.com`；
-- `/sso/token` 转发到 `https://auth.xzrobot.com/token`，避免浏览器跨域（仅 Flutter Web 自身 OIDC 授权码换码使用；笔记/零号员工令牌交换由 IM 后端完成）。
+- `/sso/token` 转发到 `https://auth.xzrobot.com/token`，避免浏览器跨域（仅旧版 Web OIDC 回调兜底使用；本地登录与笔记/零号员工令牌交换均由 IM 后端完成）。
 
 SSO 的 `im` 客户端 `redirect_uris` 需要包含 `http://127.0.0.1:5273/`（以及可选的
 `http://localhost:5273/`），否则 SSO 会拒绝回调。Web 端默认配置：
 
 - `IM_API_BASE`：`${当前页面 origin}/im`（可通过 `--dart-define` 覆盖）；
-- `IM_OIDC_REDIRECT_URI`：`${当前页面 origin}/`；
+- `IM_OIDC_REDIRECT_URI`：`${当前页面 origin}/`（原生 OIDC 与旧版 Web 回调兜底使用）；
 - `IM_SSO_TOKEN_URL`：默认仍为 `${IM_SSO_ISSUER}/token`，本地代理模式下通过构建参数指向
-  `http://127.0.0.1:5273/sso/token`；
+  `http://127.0.0.1:5273/sso/token`（本地登录页不再直接访问 SSO）；
 - 浏览器禁止手动设置 `Cookie` 头，Web 端会自动改用同源 Cookie（`BrowserClient.withCredentials`）。
 - 文件选择/图片上传在 Web 端读取字节后上传；通知在 Web 端降级为静默跳过。
 - 如果只想快速用 `flutter run -d edge` 调试页面结构，请保持 `IM_API_BASE` 指向同源代理地址，

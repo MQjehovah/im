@@ -177,7 +177,7 @@ function sendTest(): void {
     }
     return
   }
-  notifyDesktop({ title: '零号员工 IM', body: '这是一条测试通知' })
+  notifyDesktop({ title: 'Rosiwit Talk', body: '这是一条测试通知' })
   playMessageSound()
   testHint.value = '已发送测试通知，并播放了提示音。'
   testHintOk.value = true

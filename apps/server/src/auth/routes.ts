@@ -5,6 +5,7 @@ import { recordAudit, requestIp, type AuditLogger } from '../audit.ts'
 import { sendRateLimited, type RateLimit } from '../lib/ratelimit.ts'
 import { resolveIsAdmin } from './admin.ts'
 import {
+  LOCAL_LOGIN_COOKIE_NAME,
   OIDC_COOKIE_NAME,
   SESSION_COOKIE_NAME,
   createOidcTransaction,
@@ -68,6 +69,8 @@ export interface AuthRouteDeps {
   audit?: AuditLogger
   /** 用户 SSO 刷新令牌托管（供后端插件代换 RAG/Agent 下游令牌）；未注入时不保存 */
   ssoTokens?: SsoTokenService
+  /** 调用 SSO 嵌入式登录接口的 HTTP 实现；生产为全局 fetch，测试可注入替身 */
+  fetchImpl?: typeof fetch
 }
 
 /** 从 query 里取字符串参数；数组或缺失一律当空串处理，避免把非字符串塞进下游 */
@@ -107,6 +110,128 @@ function redirectLoginError(
  */
 export function registerAuthRoutes(app: FastifyInstance, deps: AuthRouteDeps): void {
   const { config, repos, oidc } = deps
+  const fetchImpl = deps.fetchImpl ?? fetch
+  const ssoBase = config.ssoIssuer.replace(/\/+$/, '')
+
+  /**
+   * 本地登录限流用的客户端 IP：生产走 nginx 反代，request.ip 是 nginx 地址；
+   * 取 X-Forwarded-For 的第一段（真实用户 IP），避免全公司共用同一个限流计数。
+   * 没有该头（本地直连/单测）时退回 request.ip。
+   */
+  function rateLimitClientIp(request: FastifyRequest): string {
+    const header = request.headers['x-forwarded-for']
+    const raw = Array.isArray(header) ? header[0] : header
+    const first = raw?.split(',')[0]?.trim() ?? ''
+    return first !== '' ? first : requestIp(request)
+  }
+
+  interface SsoJsonResult {
+    status: number
+    body: Record<string, unknown>
+  }
+
+  async function callSso(
+    path: string,
+    method: 'GET' | 'POST',
+    payload?: Record<string, unknown>
+  ): Promise<SsoJsonResult | null> {
+    let response: Response
+    try {
+      response = await fetchImpl(`${ssoBase}${path}`, {
+        method,
+        headers: {
+          accept: 'application/json',
+          ...(payload === undefined ? {} : { 'content-type': 'application/json' })
+        },
+        ...(payload === undefined ? {} : { body: JSON.stringify(payload) }),
+        signal: AbortSignal.timeout(15_000)
+      })
+    } catch {
+      return null
+    }
+    const text = await response.text().catch(() => '')
+    let parsed: unknown = null
+    try {
+      parsed = text.trim() === '' ? null : (JSON.parse(text) as unknown)
+    } catch {
+      parsed = null
+    }
+    const body =
+      typeof parsed === 'object' && parsed !== null && !Array.isArray(parsed)
+        ? (parsed as Record<string, unknown>)
+        : {}
+    return { status: response.status, body }
+  }
+
+  function ssoErrorText(result: SsoJsonResult, fallback: string): string {
+    const error = result.body.error
+    return typeof error === 'string' && error.trim() !== '' ? error : fallback
+  }
+
+  async function finishLocalLogin(
+    request: FastifyRequest,
+    reply: FastifyReply,
+    input: {
+      exchanged: { idToken: string; accessToken: string; refreshToken?: string }
+      nonce: string
+      via: 'local-password' | 'local-dingtalk'
+    }
+  ): Promise<{ ok: true } | { ok: false }> {
+    const claims = await oidc
+      .verifyIdToken({
+        idToken: input.exchanged.idToken,
+        issuer: config.ssoIssuer,
+        clientId: config.ssoClientId,
+        nonce: input.nonce
+      })
+      .catch((error: unknown) => {
+        request.log.warn({ err: error }, '本地登录 id_token 校验失败，已拒绝本次登录')
+        return null
+      })
+    if (claims === null || claims.sub.trim() === '') {
+      await reply.code(401).send({ error: '登录凭证无效，请重新登录' })
+      return { ok: false }
+    }
+    const isAdmin = resolveIsAdmin({
+      ssoSub: claims.sub,
+      roles: claims.roles,
+      adminSubs: config.adminSubs
+    })
+    const existing = await repos.users.findBySsoSub(claims.sub)
+    const user = await repos.users.upsertBySsoSub({
+      ssoSub: claims.sub,
+      name: claims.name.trim() !== '' ? claims.name : (existing?.name ?? ''),
+      dept: claims.dept.trim() !== '' ? claims.dept : (existing?.dept ?? ''),
+      status: 'active',
+      isAdmin
+    })
+    if (input.exchanged.refreshToken !== undefined && deps.ssoTokens !== undefined) {
+      try {
+        await deps.ssoTokens.saveRefreshToken(user.id, input.exchanged.refreshToken)
+      } catch (error) {
+        request.log.warn({ err: error }, '保存 SSO 刷新令牌失败（本地登录）')
+      }
+    }
+    const token = await repos.sessions.create(user.id, config.sessionTtlMs)
+    const cookie = createSessionCookie(token, {
+      secure: config.cookieSecure,
+      ttlMs: config.sessionTtlMs
+    })
+    reply.setCookie(cookie.name, cookie.value, cookie.options)
+    await recordAudit(
+      deps.audit,
+      {
+        actorId: user.id,
+        action: 'auth.login',
+        targetType: 'user',
+        targetId: user.id,
+        detail: { ssoSub: user.ssoSub, via: input.via },
+        ip: requestIp(request)
+      },
+      (error) => request.log.warn({ err: error }, '审计日志写入失败（auth.login/local）')
+    )
+    return { ok: true }
+  }
 
   app.get('/api/auth/login', async (request, reply) => {
     // 登录按 IP 限流：这条路由是公开的，防的是「反复打 SSO」把上游拖垮或试探 state 重放，
@@ -260,6 +385,210 @@ export function registerAuthRoutes(app: FastifyInstance, deps: AuthRouteDeps): v
 
     // 登录成功回到页面：子路径部署时是 `/im/`（nginx 再剥前缀转发到这里）
     return reply.redirect(config.webBase, 302)
+  })
+
+  /** 用授权码 + PKCE 换令牌并完成 IM 会话；本地密码与本地扫码共用 */
+  async function exchangeLocalCode(
+    request: FastifyRequest,
+    reply: FastifyReply,
+    input: { code: string; verifier: string; nonce: string; via: 'local-password' | 'local-dingtalk' }
+  ): Promise<boolean> {
+    const exchanged = await oidc
+      .exchangeCode({
+        issuer: config.ssoIssuer,
+        clientId: config.ssoClientId,
+        redirectUri: config.ssoRedirectUri,
+        code: input.code,
+        verifier: input.verifier
+      })
+      .catch((error: unknown) => {
+        request.log.error({ err: error }, '本地登录授权码换令牌失败')
+        return null
+      })
+    if (exchanged === null) {
+      await reply.code(502).send({ error: '统一认证服务暂时不可用，请稍后重试' })
+      return false
+    }
+    const finished = await finishLocalLogin(request, reply, {
+      exchanged,
+      nonce: input.nonce,
+      via: input.via
+    })
+    return finished.ok
+  }
+
+  /** 本地登录页能力：是否启用钉钉扫码 + SSO 源站（用于 postMessage 校验） */
+  app.get('/api/auth/local/config', async (_request, reply) => {
+    let ssoOrigin = ''
+    try {
+      ssoOrigin = new URL(config.ssoIssuer).origin
+    } catch {
+      ssoOrigin = ''
+    }
+    const result = await callSso(
+      `/embedded/config?client_id=${encodeURIComponent(config.ssoClientId)}`,
+      'GET'
+    )
+    return reply
+      .header('Cache-Control', 'no-store')
+      .send({
+        dingtalkEnabled: result !== null && result.status === 200 && result.body.dingtalk_enabled === true,
+        ssoOrigin,
+        ssoIssuer: config.ssoIssuer
+      })
+  })
+
+  /** 本地账号密码登录：IM 后端代调 SSO 嵌入式密码接口，用户浏览器不离开当前页面 */
+  app.post('/api/auth/local/password', async (request, reply) => {
+    if (deps.rateLimit !== undefined) {
+      const result = await deps.rateLimit({
+        key: `local-password:${rateLimitClientIp(request)}`,
+        limit: 30,
+        windowMs: 60 * 1000
+      })
+      if (!result.allowed) {
+        return sendRateLimited(reply, result.retryAfterSeconds)
+      }
+    }
+    const body = typeof request.body === 'object' && request.body !== null
+      ? (request.body as Record<string, unknown>)
+      : {}
+    const username = typeof body.username === 'string' ? body.username.trim() : ''
+    const password = typeof body.password === 'string' ? body.password : ''
+    if (username === '' || password === '') {
+      return reply.code(400).send({ error: '请输入工号/手机号和密码' })
+    }
+    if (username.length > 128 || password.length > 256) {
+      return reply.code(400).send({ error: '账号或密码格式不正确' })
+    }
+
+    const pkce = oidc.createPkce()
+    const { state, nonce } = oidc.createStateNonce()
+    const started = await callSso('/embedded/start', 'POST', {
+      response_type: 'code',
+      client_id: config.ssoClientId,
+      redirect_uri: config.ssoRedirectUri,
+      scope: 'openid profile',
+      state,
+      nonce,
+      code_challenge: pkce.challenge,
+      code_challenge_method: 'S256'
+    })
+    if (started === null || started.status !== 200) {
+      return reply.code(502).send({ error: '统一认证服务暂时不可用，请稍后重试' })
+    }
+    const tx = typeof started.body.tx === 'string' ? started.body.tx : ''
+    const csrf = typeof started.body.csrf === 'string' ? started.body.csrf : ''
+    if (tx === '' || csrf === '') {
+      return reply.code(502).send({ error: '统一认证服务返回异常，请稍后重试' })
+    }
+
+    const verified = await callSso('/embedded/password', 'POST', {
+      tx,
+      csrf,
+      username,
+      password
+    })
+    if (verified === null) {
+      return reply.code(502).send({ error: '统一认证服务暂时不可用，请稍后重试' })
+    }
+    if (verified.status !== 200) {
+      const status = [400, 401, 403, 429].includes(verified.status) ? verified.status : 502
+      return reply
+        .code(status)
+        .send({ error: ssoErrorText(verified, '登录失败，请稍后重试') })
+    }
+    const code = typeof verified.body.code === 'string' ? verified.body.code : ''
+    if (code === '') {
+      return reply.code(502).send({ error: '统一认证服务返回异常，请稍后重试' })
+    }
+    const ok = await exchangeLocalCode(request, reply, {
+      code,
+      verifier: pkce.verifier,
+      nonce,
+      via: 'local-password'
+    })
+    if (!ok) return reply
+    const bridgeTicket =
+      typeof verified.body.bridge_ticket === 'string' ? verified.body.bridge_ticket : ''
+    const bridgeUrl =
+      bridgeTicket === ''
+        ? null
+        : `${ssoBase}/embedded/bridge?ticket=${encodeURIComponent(bridgeTicket)}`
+    return reply
+      .header('Cache-Control', 'no-store')
+      .send({ ok: true, ...(bridgeUrl === null ? {} : { sso_bridge_url: bridgeUrl }) })
+  })
+
+  /** 本地钉钉扫码开始：创建 SSO 事务并把事务秘密写入签名 cookie，返回 iframe 扫码地址 */
+  app.post('/api/auth/local/dingtalk/start', async (request, reply) => {
+    if (deps.rateLimit !== undefined) {
+      const result = await deps.rateLimit({
+        key: `local-qr-start:${rateLimitClientIp(request)}`,
+        limit: 30,
+        windowMs: 60 * 1000
+      })
+      if (!result.allowed) {
+        return sendRateLimited(reply, result.retryAfterSeconds)
+      }
+    }
+    const pkce = oidc.createPkce()
+    const { state, nonce } = oidc.createStateNonce()
+    const started = await callSso('/embedded/start', 'POST', {
+      response_type: 'code',
+      client_id: config.ssoClientId,
+      redirect_uri: config.ssoRedirectUri,
+      scope: 'openid profile',
+      state,
+      nonce,
+      code_challenge: pkce.challenge,
+      code_challenge_method: 'S256'
+    })
+    if (started === null || started.status !== 200) {
+      return reply.code(502).send({ error: '统一认证服务暂时不可用，请稍后重试' })
+    }
+    if (started.body.dingtalk_enabled !== true) {
+      return reply.code(400).send({ error: '钉钉扫码登录未启用，请使用账号密码登录' })
+    }
+    const tx = typeof started.body.tx === 'string' ? started.body.tx : ''
+    const csrf = typeof started.body.csrf === 'string' ? started.body.csrf : ''
+    if (tx === '' || csrf === '') {
+      return reply.code(502).send({ error: '统一认证服务返回异常，请稍后重试' })
+    }
+    const transaction = await createOidcTransaction({ state, nonce, verifier: pkce.verifier }, config.sessionSecret)
+    reply.setCookie(LOCAL_LOGIN_COOKIE_NAME, transaction, oidcCookieFlags(config.cookieSecure))
+    return reply.header('Cache-Control', 'no-store').send({
+      qr_url: `${ssoBase}/embedded/qr?tx=${encodeURIComponent(tx)}&csrf=${encodeURIComponent(csrf)}`
+    })
+  })
+
+  /** 本地钉钉扫码完成：iframe 通过 postMessage 回传 code，校验 state 后换 IM 会话 */
+  app.post('/api/auth/local/dingtalk/complete', async (request, reply) => {
+    const rawTransaction = request.cookies[LOCAL_LOGIN_COOKIE_NAME]
+    reply.clearCookie(LOCAL_LOGIN_COOKIE_NAME, oidcCookieFlags(config.cookieSecure))
+    if (rawTransaction === undefined) {
+      return reply.code(400).send({ error: '登录状态已失效，请重新扫码' })
+    }
+    const transaction = await readOidcTransaction(rawTransaction, config.sessionSecret)
+    if (transaction === null) {
+      return reply.code(400).send({ error: '登录状态已失效，请重新扫码' })
+    }
+    const body = typeof request.body === 'object' && request.body !== null
+      ? (request.body as Record<string, unknown>)
+      : {}
+    const code = typeof body.code === 'string' ? body.code.trim() : ''
+    const state = typeof body.state === 'string' ? body.state : ''
+    if (code === '' || !safeEqualString(state, transaction.state)) {
+      return reply.code(400).send({ error: '登录状态校验失败，请重新扫码' })
+    }
+    const ok = await exchangeLocalCode(request, reply, {
+      code,
+      verifier: transaction.verifier,
+      nonce: transaction.nonce,
+      via: 'local-dingtalk'
+    })
+    if (!ok) return reply
+    return reply.header('Cache-Control', 'no-store').send({ ok: true })
   })
 
   /**

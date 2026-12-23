@@ -56,9 +56,9 @@ function withBase(path: string, base: string): string {
 export function pwaManifest(base: string): PwaManifest {
   const prefix = normalizeBase(base)
   return {
-    name: '企业即时通讯',
-    short_name: 'IM',
-    description: '公司内部即时通讯：单聊、群聊、图片与文件',
+    name: 'Rosiwit Talk',
+    short_name: 'Rosiwit Talk',
+    description: 'Rosiwit Talk · 企业即时通讯与 AI 工作台',
     start_url: prefix,
     scope: prefix,
     display: 'standalone',

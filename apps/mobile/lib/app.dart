@@ -100,7 +100,7 @@ class _ImAppState extends State<ImApp> {
     return AppScope(
       notifier: _app,
       child: MaterialApp(
-        title: '公司 IM',
+        title: 'Rosiwit Talk',
         debugShowCheckedModeBanner: false,
         navigatorKey: appNavigatorKey,
         scaffoldMessengerKey: appMessengerKey,

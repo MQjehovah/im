@@ -3,6 +3,8 @@ import { pwaManifest, registerSwCondition } from './pwa.ts'
 
 test('根路径部署：start_url / scope 都是 /，图标在 /icons 下', () => {
   const manifest = pwaManifest('/')
+  expect(manifest.name).toBe('Rosiwit Talk')
+  expect(manifest.short_name).toBe('Rosiwit Talk')
   expect(manifest.start_url).toBe('/')
   expect(manifest.scope).toBe('/')
   expect(manifest.display).toBe('standalone')

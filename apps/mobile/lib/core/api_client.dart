@@ -169,6 +169,101 @@ class ApiClient {
     cookieToken = token;
   }
 
+  /// 本机登录页能力：是否启用钉钉扫码、SSO 源站（用于校验扫码 postMessage）
+  Future<Map<String, dynamic>> getLocalLoginConfig() async {
+    final data = await _request('GET', '/api/auth/local/config');
+    if (data is Map) return Map<String, dynamic>.from(data);
+    return const {'dingtalkEnabled': false};
+  }
+
+  /// 本地账号密码登录：SSO 在后端校验，浏览器/客户端不跳转 SSO 页面。
+  Future<String?> localPasswordLogin(String username, String password) async {
+    final uri = Uri.parse(AppConfig.apiUrl('/api/auth/local/password'));
+    http.Response response;
+    try {
+      response = await _client
+          .post(
+            uri,
+            headers: {
+              'Content-Type': 'application/json',
+              'Accept': 'application/json',
+            },
+            body: jsonEncode({'username': username, 'password': password}),
+          )
+          .timeout(const Duration(seconds: 25));
+    } on TimeoutException {
+      throw const ApiException(0, '登录请求超时，请检查网络后重试');
+    } on http.ClientException {
+      throw const ApiException(0, '无法连接 IM 服务器');
+    } catch (_) {
+      throw const ApiException(0, '无法连接 IM 服务器');
+    }
+    final body = _decodeBody(response);
+    if (response.statusCode < 200 || response.statusCode >= 300) {
+      throw ApiException(response.statusCode, _messageFrom(response, body));
+    }
+    if (kIsWeb) {
+      cookieToken = 'web-session';
+    } else {
+      final token = extractSessionToken(response.headers['set-cookie'] ?? '');
+      if (token == null) {
+        throw const ApiException(401, '登录凭证无效或已过期，请重试');
+      }
+      cookieToken = token;
+    }
+    if (body is Map && body['sso_bridge_url'] is String) {
+      return body['sso_bridge_url'] as String;
+    }
+    return null;
+  }
+
+  /// 本地钉钉扫码开始：返回可嵌入 iframe 的 SSO 扫码地址
+  Future<String> startLocalDingTalk() async {
+    final data = await _request('POST', '/api/auth/local/dingtalk/start');
+    if (data is Map && data['qr_url'] is String) {
+      return data['qr_url'] as String;
+    }
+    throw const ApiException(500, '二维码响应格式有误');
+  }
+
+  /// 本地钉钉扫码完成：提交 iframe 回传的授权码与 state，换取 IM 会话
+  Future<void> completeLocalDingTalk(String code, String state) async {
+    final uri = Uri.parse(AppConfig.apiUrl('/api/auth/local/dingtalk/complete'));
+    http.Response response;
+    try {
+      response = await _client
+          .post(
+            uri,
+            headers: {
+              'Content-Type': 'application/json',
+              'Accept': 'application/json',
+              ..._headers(),
+            },
+            body: jsonEncode({'code': code, 'state': state}),
+          )
+          .timeout(const Duration(seconds: 25));
+    } on TimeoutException {
+      throw const ApiException(0, '登录请求超时，请检查网络后重试');
+    } on http.ClientException {
+      throw const ApiException(0, '无法连接 IM 服务器');
+    } catch (_) {
+      throw const ApiException(0, '无法连接 IM 服务器');
+    }
+    final body = _decodeBody(response);
+    if (response.statusCode < 200 || response.statusCode >= 300) {
+      throw ApiException(response.statusCode, _messageFrom(response, body));
+    }
+    if (kIsWeb) {
+      cookieToken = 'web-session';
+    } else {
+      final token = extractSessionToken(response.headers['set-cookie'] ?? '');
+      if (token == null) {
+        throw const ApiException(401, '登录凭证无效或已过期，请重试');
+      }
+      cookieToken = token;
+    }
+  }
+
   Future<List<Conversation>> getConversations() async {
     final data = await _request('GET', '/api/conversations');
     if (data is! Map) return [];

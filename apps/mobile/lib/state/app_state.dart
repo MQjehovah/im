@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 import '../core/api_client.dart';
 import '../core/app_messenger.dart';
 import '../core/auth_service.dart';
+import '../core/local_login_web.dart';
 import '../core/models.dart';
 import '../core/notification_service.dart';
 import '../core/session_store.dart';
@@ -130,6 +131,20 @@ class AppState extends ChangeNotifier {
     }
   }
 
+  /// 登录成功后的统一收尾：落用户、连实时、拉首屏数据。
+  Future<void> _enterLoggedIn(Me user) async {
+    me = user;
+    _connectedOnce = false;
+    _startRealtime();
+    await Future.wait([
+      loadConversations(),
+      loadNotificationSettings(),
+      loadCallHistory(refresh: true, markSeen: false),
+    ]);
+    unawaited(loadPresenceFor([user.id]));
+  }
+
+  /// 原生端：拉起系统浏览器完成 SSO 授权码 + PKCE 登录。
   Future<void> login() async {
     if (loggingIn) return;
     loggingIn = true;
@@ -137,15 +152,44 @@ class AppState extends ChangeNotifier {
     _notify();
     try {
       final user = await authService.login();
-      me = user;
-      _connectedOnce = false;
-      _startRealtime();
-      await Future.wait([
-        loadConversations(),
-        loadNotificationSettings(),
-        loadCallHistory(refresh: true, markSeen: false),
-      ]);
-      unawaited(loadPresenceFor([user.id]));
+      await _enterLoggedIn(user);
+    } finally {
+      loggingIn = false;
+      _notify();
+    }
+  }
+
+  /// Web 本地登录页：账号密码由 IM 后端向 SSO 嵌入式接口校验，不离开当前页面。
+  ///
+  /// 登录成功后通过隐藏 iframe 回写 SSO 会话 Cookie，保证 Agent/RAG 等系统仍可单点登录。
+  Future<void> loginLocalWithPassword(String username, String password) async {
+    if (loggingIn) return;
+    loggingIn = true;
+    startupError = null;
+    _notify();
+    try {
+      final bridgeUrl = await api.localPasswordLogin(username, password);
+      if (kIsWeb && bridgeUrl != null && bridgeUrl.isNotEmpty) {
+        await syncSsoBridge(bridgeUrl);
+      }
+      final user = await api.me();
+      await _enterLoggedIn(user);
+    } finally {
+      loggingIn = false;
+      _notify();
+    }
+  }
+
+  /// Web 本地登录页：钉钉扫码在 iframe 内完成，回传授权码后在后端换 IM 会话。
+  Future<void> loginLocalDingTalk(String code, String state) async {
+    if (loggingIn) return;
+    loggingIn = true;
+    startupError = null;
+    _notify();
+    try {
+      await api.completeLocalDingTalk(code, state);
+      final user = await api.me();
+      await _enterLoggedIn(user);
     } finally {
       loggingIn = false;
       _notify();

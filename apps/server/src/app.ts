@@ -438,6 +438,7 @@ export function buildApp(opts: BuildAppOptions = {}): FastifyInstance {
     repos: resolvedRepos,
     oidc: opts.oidc ?? createDefaultOidcPort(config.ssoIssuer),
     ssoTokens,
+    fetchImpl: opts.upstreamFetch ?? fetch,
     ...(rateLimit === undefined ? {} : { rateLimit }),
     audit
   })

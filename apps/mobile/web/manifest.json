@@ -1,11 +1,11 @@
 {
-    "name": "公司 IM",
-    "short_name": "公司 IM",
+    "name": "Rosiwit Talk",
+    "short_name": "Rosiwit Talk",
     "start_url": ".",
     "display": "standalone",
     "background_color": "#F5F7FB",
     "theme_color": "#2563EB",
-    "description": "公司 IM 手机端（Web 调试版）",
+    "description": "Rosiwit Talk · 企业即时通讯与 AI 工作台",
     "orientation": "portrait-primary",
     "prefer_related_applications": false,
     "icons": [
