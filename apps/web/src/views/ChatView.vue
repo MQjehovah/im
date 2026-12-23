@@ -58,6 +58,7 @@ import type { MessageSearchHit } from '../lib/search.ts'
 import { isSystemMessage, systemMessageText } from '../lib/systemMessage.ts'
 import { advanceFrontier } from '../lib/unreadWindow.ts'
 import { useCallStore } from '../stores/call.ts'
+import { useCallHistoryStore } from '../stores/callHistory.ts'
 import { MAX_TEXT_LENGTH, useChatStore, type GroupMember } from '../stores/chat.ts'
 import { usePresenceStore } from '../stores/presence.ts'
 import { useSessionStore } from '../stores/session.ts'
@@ -70,11 +71,16 @@ import { useSessionStore } from '../stores/session.ts'
 const chat = useChatStore()
 const session = useSessionStore()
 const call = useCallStore()
+const callHistory = useCallHistoryStore()
 const presence = usePresenceStore()
 const { mobile, tablet } = useLayout()
 
 /** 手机端当前显示列表还是聊天；由 App 用来决定是否隐藏底部 tab */
-const emit = defineEmits<{ paneChange: [pane: 'list' | 'chat'] }>()
+const emit = defineEmits<{
+  paneChange: [pane: 'list' | 'chat']
+  /** 会话列表右上角电话按钮：打开完整通话记录页（通话已并入消息体系） */
+  openCalls: []
+}>()
 
 const mobilePane = ref<'list' | 'chat'>('list')
 /** 平板两栏：列表可以手动收起，聊天区占满 */
@@ -2207,9 +2213,11 @@ onBeforeUnmount(() => {
         :loading="chat.loadingConversations"
         :drafts="chat.drafts"
         :group-members="chat.groupMembers"
+        :missed-count="callHistory.unseenMissedCount"
         @select="selectConversation"
         @create-group="openCreateGroup"
         @meeting="openMeetingDialog"
+        @calls="emit('openCalls')"
         @search="searchOpen = true"
         @prefs="updateConversationPrefs"
         @hide="hideConversation"

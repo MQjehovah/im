@@ -26,7 +26,11 @@ import { useSessionStore } from '../stores/session.ts'
  * 通话记录页：展示当前用户相关的 1 对 1 通话与会议，支持全部/未接筛选与一键回拨。
  * 打开页面加载成功后清零未接角标（服务端持久化已查看时间）。
  */
-const emit = defineEmits<{ openChat: [conversationId: string, draftText?: string] }>()
+const emit = defineEmits<{
+  openChat: [conversationId: string, draftText?: string]
+  /** 返回到进入前的页面（消息或「我的」） */
+  back: []
+}>()
 
 const history = useCallHistoryStore()
 const call = useCallStore()
@@ -167,8 +171,17 @@ onBeforeUnmount(() => {
   <main class="calls">
     <section class="calls__pane">
       <header class="calls__head">
+        <button
+          type="button"
+          class="calls__back"
+          title="返回"
+          aria-label="返回"
+          @click="emit('back')"
+        >
+          <AppIcon name="chevron-left" :size="20" />
+        </button>
         <div class="calls__head-text">
-          <h1 class="calls__title">通话</h1>
+          <h1 class="calls__title">通话记录</h1>
           <p class="calls__subtitle">语音、视频与会议记录</p>
         </div>
         <ElButton text title="刷新通话记录" :disabled="filtering" @click="reload">
@@ -356,14 +369,32 @@ onBeforeUnmount(() => {
   height: var(--im-header-height);
   flex: none;
   align-items: center;
-  justify-content: space-between;
-  gap: var(--im-space-3);
-  padding: 0 20px;
+  gap: var(--im-space-2);
+  padding: 0 12px 0 6px;
   border-bottom: 1px solid var(--im-border-weak);
+}
+
+.calls__back {
+  display: grid;
+  width: 40px;
+  height: 40px;
+  flex: none;
+  place-items: center;
+  border-radius: var(--im-radius-sm);
+  color: var(--im-text-secondary);
+  transition:
+    background-color var(--im-duration) var(--im-ease),
+    color var(--im-duration) var(--im-ease);
+}
+
+.calls__back:hover {
+  background: var(--im-bg-hover);
+  color: var(--im-text);
 }
 
 .calls__head-text {
   min-width: 0;
+  flex: 1;
 }
 
 .calls__title {

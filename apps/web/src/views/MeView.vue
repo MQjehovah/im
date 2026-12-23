@@ -4,17 +4,24 @@ import { ElButton } from 'element-plus'
 import AppIcon from '../components/AppIcon.vue'
 import PresenceDot from '../components/PresenceDot.vue'
 import { presenceSummary, presenceSummaryTitle } from '../lib/presence.ts'
+import { useCallHistoryStore } from '../stores/callHistory.ts'
 import { usePresenceStore } from '../stores/presence.ts'
 import { useSessionStore } from '../stores/session.ts'
 
 /**
- * 「我的」页：手机上第四个 tab 的落地页。
- * 展示当前账号、设置入口与登出入口，不承载业务数据；登出仍走 store 的 `logout()`。
+ * 「我的」页：四个主导航（消息 / 工作台 / 通讯录 / 我的）之一的落地页。
+ * 展示当前账号、收藏 / 通话记录 / 通知设置入口、管理员可见的管理后台入口与登出入口。
  */
-const emit = defineEmits<{ openSettings: []; openAdmin: [] }>()
+const emit = defineEmits<{
+  openSettings: []
+  openAdmin: []
+  openCalls: []
+  openFavorites: []
+}>()
 
 const session = useSessionStore()
 const presence = usePresenceStore()
+const callHistory = useCallHistoryStore()
 
 const selfId = computed(() => session.user?.id ?? '')
 
@@ -47,6 +54,7 @@ const dept = computed(() => {
     </header>
 
     <div class="me__body im-scroll">
+      <div class="me__inner">
       <section class="me__card">
         <span class="me__avatar-wrap">
           <span class="me__avatar" aria-hidden="true">{{ initial }}</span>
@@ -83,14 +91,56 @@ const dept = computed(() => {
       </section>
 
       <section class="me__panel">
+        <p class="me__panel-title">消息与工具</p>
+        <button type="button" class="me__entry" @click="emit('openCalls')">
+          <span class="me__entry-icon me__entry-icon--teal" aria-hidden="true">
+            <AppIcon name="phone" :size="18" />
+          </span>
+          <span class="me__entry-main">
+            <span class="me__entry-title">
+              通话记录
+              <span
+                v-if="callHistory.unseenMissedCount > 0"
+                class="me__badge im-num"
+              >
+                {{ callHistory.unseenMissedCount > 99 ? '99+' : callHistory.unseenMissedCount }}
+              </span>
+            </span>
+            <span class="me__entry-desc">
+              {{
+                callHistory.unseenMissedCount > 0
+                  ? `有 ${callHistory.unseenMissedCount} 个未接来电未查看`
+                  : '语音、视频与会议记录'
+              }}
+            </span>
+          </span>
+          <span class="me__entry-arrow" aria-hidden="true">
+            <AppIcon name="chevron-left" :size="16" />
+          </span>
+        </button>
+        <button type="button" class="me__entry" @click="emit('openFavorites')">
+          <span class="me__entry-icon me__entry-icon--amber" aria-hidden="true">
+            <AppIcon name="star" :size="18" />
+          </span>
+          <span class="me__entry-main">
+            <span class="me__entry-title">我的收藏</span>
+            <span class="me__entry-desc">有价值的对话留在这里，原消息撤回也不影响</span>
+          </span>
+          <span class="me__entry-arrow" aria-hidden="true">
+            <AppIcon name="chevron-left" :size="16" />
+          </span>
+        </button>
+      </section>
+
+      <section class="me__panel">
         <p class="me__panel-title">偏好与设置</p>
         <button type="button" class="me__entry" @click="emit('openSettings')">
           <span class="me__entry-icon" aria-hidden="true">
             <AppIcon name="settings" :size="18" />
           </span>
           <span class="me__entry-main">
-            <span class="me__entry-title">通知与免打扰</span>
-            <span class="me__entry-desc">桌面通知、提示音、免打扰时段</span>
+            <span class="me__entry-title">通知与个人状态</span>
+            <span class="me__entry-desc">免打扰时段、提示音、在线状态</span>
           </span>
           <span class="me__entry-arrow" aria-hidden="true">
             <AppIcon name="chevron-left" :size="16" />
@@ -130,6 +180,7 @@ const dept = computed(() => {
           <span>退出登录</span>
         </ElButton>
       </section>
+      </div>
     </div>
   </main>
 </template>
@@ -165,6 +216,11 @@ const dept = computed(() => {
   flex: 1;
   padding: 16px;
   background: var(--im-bg-app);
+}
+
+.me__inner {
+  max-width: 640px;
+  margin: 0 auto;
 }
 
 .me__card {
@@ -311,6 +367,30 @@ const dept = computed(() => {
   border-radius: var(--im-radius-sm);
   background: var(--im-bg-surface);
   color: var(--im-accent);
+}
+
+.me__entry-icon--teal {
+  color: #0d9488;
+}
+
+.me__entry-icon--amber {
+  color: #d97706;
+}
+
+.me__badge {
+  display: inline-grid;
+  min-width: 17px;
+  height: 17px;
+  place-items: center;
+  margin-left: 4px;
+  padding: 0 5px;
+  border-radius: var(--im-radius-full);
+  background: var(--im-danger);
+  color: #ffffff;
+  font-size: 10px;
+  font-weight: var(--im-weight-semibold);
+  line-height: 17px;
+  vertical-align: 1px;
 }
 
 .me__entry-main {

@@ -545,3 +545,209 @@ a {
   font-size: var(--im-font-16);
   font-weight: var(--im-weight-semibold);
 }
+
+/* ==========================================================================
+   工作台页面公共骨架（笔记 / 日程 / 云盘子页共用）
+   ========================================================================== */
+.wb-page-head {
+  display: flex;
+  height: var(--im-header-height);
+  flex: none;
+  align-items: center;
+  gap: 4px;
+  padding: 0 16px 0 6px;
+  border-bottom: 1px solid var(--im-border-weak);
+  background: var(--im-bg-surface);
+}
+
+.wb-page-back {
+  display: grid;
+  width: 40px;
+  height: 40px;
+  flex: none;
+  place-items: center;
+  border-radius: var(--im-radius-sm);
+  color: var(--im-text-secondary);
+  transition:
+    background-color var(--im-duration) var(--im-ease),
+    color var(--im-duration) var(--im-ease);
+}
+
+.wb-page-back:hover {
+  background: var(--im-bg-hover);
+  color: var(--im-text);
+}
+
+.wb-page-back:active {
+  background: var(--im-gray-100);
+}
+
+.wb-page-head__text {
+  min-width: 0;
+  flex: 1;
+  padding-left: 2px;
+}
+
+.wb-page-title {
+  color: var(--im-text);
+  font-size: var(--im-font-16);
+  font-weight: var(--im-weight-semibold);
+  line-height: var(--im-leading-16);
+}
+
+.wb-page-subtitle {
+  margin-top: 1px;
+  color: var(--im-text-quaternary);
+  font-size: 11px;
+  line-height: 14px;
+}
+
+.wb-page-head__actions {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 2px;
+}
+
+.wb-page-head__actions .el-button {
+  margin-left: 0;
+}
+
+.wb-page-head__actions .el-button [class*="el-icon"] + span,
+.wb-page-head__actions .el-button > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.wb-btn-text {
+  margin-left: 0;
+}
+
+.wb-chip {
+  display: inline-flex;
+  height: 28px;
+  flex: none;
+  align-items: center;
+  gap: 4px;
+  padding: 0 11px;
+  border: 1px solid var(--im-border);
+  border-radius: var(--im-radius-full);
+  background: var(--im-bg-surface);
+  color: var(--im-text-secondary);
+  font-size: var(--im-font-12);
+  white-space: nowrap;
+  cursor: pointer;
+  transition:
+    border-color var(--im-duration) var(--im-ease),
+    background-color var(--im-duration) var(--im-ease),
+    color var(--im-duration) var(--im-ease);
+}
+
+.wb-chip:hover {
+  background: var(--im-bg-subtle);
+}
+
+.wb-chip.is-active {
+  border-color: var(--im-accent-border);
+  background: var(--im-accent-soft);
+  color: var(--im-accent);
+  font-weight: var(--im-weight-medium);
+}
+
+.wb-banner {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 9px 11px;
+  border-radius: var(--im-radius-sm);
+  font-size: var(--im-font-13);
+  line-height: 19px;
+}
+
+.wb-banner--danger {
+  border: 1px solid var(--im-danger-border);
+  background: var(--im-danger-soft);
+  color: var(--im-danger);
+}
+
+.wb-banner__text {
+  min-width: 0;
+  flex: 1;
+  overflow-wrap: anywhere;
+}
+
+.wb-banner__action {
+  flex: none;
+  padding: 2px 7px;
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.7);
+  color: inherit;
+  font-size: var(--im-font-12);
+  font-weight: var(--im-weight-medium);
+  cursor: pointer;
+}
+
+.wb-loading {
+  padding: 36px 0;
+  color: var(--im-text-tertiary);
+  font-size: var(--im-font-13);
+  text-align: center;
+}
+
+.wb-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 7px;
+  padding: 38px 20px;
+  border: 1px solid var(--im-border-weak);
+  border-radius: var(--im-radius-lg);
+  background: var(--im-bg-surface);
+  text-align: center;
+}
+
+.wb-empty__icon {
+  display: grid;
+  width: 52px;
+  height: 52px;
+  place-items: center;
+  border-radius: 14px;
+  background: var(--im-bg-subtle);
+  color: var(--im-text-tertiary);
+}
+
+.wb-empty__title {
+  margin-top: 4px;
+  color: var(--im-text);
+  font-size: var(--im-font-14);
+  font-weight: var(--im-weight-semibold);
+}
+
+.wb-empty__text {
+  max-width: 330px;
+  margin-bottom: 5px;
+  color: var(--im-text-tertiary);
+  font-size: var(--im-font-13);
+  line-height: 20px;
+  text-wrap: balance;
+}
+
+@media (max-width: 767px) {
+  .wb-page-head {
+    padding: 0 8px 0 2px;
+  }
+
+  .wb-page-head__actions .wb-btn-text {
+    display: none;
+  }
+
+  .wb-page-head__actions .el-button > span {
+    margin-left: 0;
+  }
+
+  .wb-page-head__actions .el-button {
+    padding-left: 8px;
+    padding-right: 8px;
+  }
+}

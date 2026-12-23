@@ -3258,6 +3258,7 @@ export const useChatStore = defineStore('chat', () => {
 
   return {
     conversations,
+    totalUnread,
     activeId,
     messages,
     gapInfo,

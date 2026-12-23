@@ -28,6 +28,8 @@ const props = defineProps<{
   drafts: Readonly<Record<string, string>>
   /** 群成员缓存：群头像四宫格取前 4 位成员的首字 */
   groupMembers: Readonly<Record<string, readonly { id: string; name: string }[]>>
+  /** 未查看的未接来电数：显示在右上角电话按钮上的角标 */
+  missedCount: number
 }>()
 
 const emit = defineEmits<{
@@ -35,6 +37,8 @@ const emit = defineEmits<{
   createGroup: []
   /** 发起会议（创建独立会议，或选择群聊通知） */
   meeting: []
+  /** 打开完整通话记录页（通话已并入消息体系，不再占独立导航） */
+  calls: []
   search: []
   /** 偏好变更（部分更新）：由 ChatView 交给 store 落库并重排 */
   prefs: [id: string, patch: ConversationPrefsPatch]
@@ -327,6 +331,23 @@ onBeforeUnmount(() => {
         </span>
       </div>
       <div class="conv__actions">
+        <!-- 通话记录：通话已并入消息体系，右上角电话按钮打开完整记录页（带未接角标） -->
+        <button
+          type="button"
+          class="im-icon-btn conv__calls"
+          title="通话记录"
+          aria-label="通话记录"
+          @click="emit('calls')"
+        >
+          <AppIcon name="phone" :size="18" />
+          <span
+            v-if="missedCount > 0"
+            class="conv__calls-badge im-num"
+            :aria-label="`${missedCount} 条未接来电`"
+          >
+            {{ missedCount > 99 ? '99+' : missedCount }}
+          </span>
+        </button>
         <!-- 搜索消息：把浮层盖在列表上（不挤动三栏），由 ChatView 打开 MessageSearch -->
         <button type="button" class="im-icon-btn" title="搜索消息" aria-label="搜索消息" @click="emit('search')">
           <AppIcon name="search" :size="18" />
@@ -605,12 +626,35 @@ onBeforeUnmount(() => {
   gap: 6px;
 }
 
-/* 头部右侧的图标组：搜索 + 新建群聊，两个按钮同宽同高，视觉上一组 */
+/* 头部右侧的图标组：电话 + 搜索 + 会议 + 新建群聊，按钮同宽同高，视觉上一组 */
 .conv__actions {
   display: flex;
   flex: none;
   align-items: center;
   gap: 2px;
+}
+
+.conv__calls {
+  position: relative;
+}
+
+.conv__calls-badge {
+  position: absolute;
+  top: 2px;
+  right: 2px;
+  display: inline-grid;
+  min-width: 15px;
+  height: 15px;
+  place-items: center;
+  padding: 0 3px;
+  border: 1.5px solid var(--im-bg-surface);
+  border-radius: 999px;
+  background: var(--im-danger);
+  color: #ffffff;
+  font-size: 9px;
+  font-weight: var(--im-weight-semibold);
+  line-height: 12px;
+  pointer-events: none;
 }
 
 .conv__title {

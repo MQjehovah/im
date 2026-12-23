@@ -15,7 +15,7 @@ import { useChatStore, type FavoriteItem, type JumpTarget } from '../stores/chat
  * 点击一条 → 交给 App 切回消息页并跳到原消息；跳转失败只给一句提示，不影响阅读快照。
  */
 
-const emit = defineEmits<{ (event: 'open-message', target: JumpTarget): void }>()
+const emit = defineEmits<{ 'open-message': [target: JumpTarget]; back: [] }>()
 
 const chat = useChatStore()
 
@@ -69,6 +69,15 @@ async function remove(item: FavoriteItem): Promise<void> {
   <main class="favorites">
     <section class="favorites__pane">
       <header class="favorites__head">
+        <button
+          type="button"
+          class="favorites__back"
+          title="返回"
+          aria-label="返回"
+          @click="emit('back')"
+        >
+          <AppIcon name="chevron-left" :size="20" />
+        </button>
         <div class="favorites__head-text">
           <h1 class="favorites__title">收藏</h1>
           <p class="favorites__subtitle">有价值的对话留在这里，原消息撤回也不影响</p>
@@ -157,14 +166,32 @@ async function remove(item: FavoriteItem): Promise<void> {
   height: var(--im-header-height);
   flex: none;
   align-items: center;
-  justify-content: space-between;
-  gap: var(--im-space-3);
-  padding: 0 20px;
+  gap: var(--im-space-2);
+  padding: 0 12px 0 6px;
   border-bottom: 1px solid var(--im-border-weak);
+}
+
+.favorites__back {
+  display: grid;
+  width: 40px;
+  height: 40px;
+  flex: none;
+  place-items: center;
+  border-radius: var(--im-radius-sm);
+  color: var(--im-text-secondary);
+  transition:
+    background-color var(--im-duration) var(--im-ease),
+    color var(--im-duration) var(--im-ease);
+}
+
+.favorites__back:hover {
+  background: var(--im-bg-hover);
+  color: var(--im-text);
 }
 
 .favorites__head-text {
   min-width: 0;
+  flex: 1;
 }
 
 .favorites__title {

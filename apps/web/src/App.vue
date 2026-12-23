@@ -17,6 +17,7 @@ import ContactsView from './views/ContactsView.vue'
 import ChatView from './views/ChatView.vue'
 import CallsView from './views/CallsView.vue'
 import FavoritesView from './views/FavoritesView.vue'
+import WorkbenchView from './views/WorkbenchView.vue'
 import MeView from './views/MeView.vue'
 import SettingsView from './views/SettingsView.vue'
 import AdminView from './views/AdminView.vue'
@@ -30,11 +31,25 @@ const callHistory = useCallHistoryStore()
 const presence = usePresenceStore()
 const { mobile } = useLayout()
 /**
- * 已登录后的页面：消息、通讯录、通话、收藏、设置、管理后台，「我的」只在手机底部 tab 出现。
- * 设置页桌面端由 rail 底部入口进入，手机端由「我的」进入；
- * 管理后台仅管理员可见：桌面端由 rail 进入，手机端由「我的」进入。
+ * 已登录后的页面：四个主导航（消息 / 工作台 / 通讯录 / 我的）+ 二级页面（通话记录 / 收藏 / 设置 / 管理后台）。
+ * 通话并入消息体系：由消息页右上角电话按钮或「我的」进入，不再占独立主导航。
+ * 管理后台仅管理员可见，由「我的」进入。桌面 rail 与手机底部 tab 共用同一套主导航。
  */
-const view = ref<'chat' | 'contacts' | 'calls' | 'favorites' | 'me' | 'settings' | 'admin'>('chat')
+type AppView =
+  | 'chat'
+  | 'workbench'
+  | 'contacts'
+  | 'me'
+  | 'calls'
+  | 'favorites'
+  | 'settings'
+  | 'admin'
+
+const view = ref<AppView>('chat')
+/** 通话记录页返回时回到进入前的页面（消息 / 我的） */
+const callsReturnView = ref<'chat' | 'me'>('chat')
+/** 工作台是否正打开子页面（笔记 / 日程 / 云盘）；手机端子页面隐藏底部 tab */
+const workbenchSubpage = ref(false)
 /**
  * 手机上聊天页内部的「列表 / 聊天」分栏状态。
  * 由 ChatView 通过事件回传：聊天页显示聊天视图时隐藏底部 tab，让输入区贴底。
@@ -105,13 +120,43 @@ onActivateConversation((conversationId) => {
   void chat.openConversation(conversationId)
 })
 
-/** 换页时手机聊天页回到列表；桌面端没有「我的」入口，缩回桌面时回到消息页 */
+/** 换页时手机聊天页回到列表；离开工作台时清掉子页面标记 */
 watch(view, () => {
   chatPane.value = 'list'
+  if (view.value !== 'workbench') workbenchSubpage.value = false
 })
-watch(mobile, (isMobile) => {
-  if (!isMobile && view.value === 'me') view.value = 'chat'
+
+/** 消息 / 通话合并后的未读角标：有未读消息优先显示未读，否则提示未接来电（与 Flutter 端一致） */
+const messageBadge = computed(() =>
+  chat.totalUnread > 0 ? chat.totalUnread : callHistory.unseenMissedCount
+)
+
+/** 当前高亮的主导航：通话归入消息，收藏 / 设置 / 管理后台归入「我的」 */
+const activeNav = computed<'chat' | 'workbench' | 'contacts' | 'me'>(() => {
+  switch (view.value) {
+    case 'chat':
+    case 'calls':
+      return 'chat'
+    case 'workbench':
+      return 'workbench'
+    case 'contacts':
+      return 'contacts'
+    default:
+      return 'me'
+  }
 })
+
+/** 手机底部 tab 仅在四个主页面显示；二级页面与工作台子页面隐藏，把高度还给内容区 */
+const showTabbar = computed(() => {
+  if (!mobile.value) return false
+  if (view.value === 'chat' && chatPane.value === 'chat') return false
+  if (view.value === 'workbench' && workbenchSubpage.value) return false
+  return view.value === 'chat' || view.value === 'workbench' || view.value === 'contacts' || view.value === 'me'
+})
+
+function badgeText(count: number): string {
+  return count > 99 ? '99+' : String(count)
+}
 
 /**
  * 在线状态轮询：登录后每 30 秒兜底刷新已订阅用户（WS `presence_updated` 为主，轮询兜底）。
@@ -192,14 +237,30 @@ async function openFavoriteMessage(target: JumpTarget): Promise<void> {
   chat.requestJump(target)
 }
 
-/** 设置页返回：手机回到「我的」，桌面回到消息页 */
-function onSettingsBack(): void {
-  view.value = mobile.value ? 'me' : 'chat'
+/** 消息页右上角电话按钮：打开完整通话记录，返回时回消息页 */
+function openCallsFromChat(): void {
+  callsReturnView.value = 'chat'
+  view.value = 'calls'
 }
 
-/** 管理后台返回：手机回到「我的」，桌面回到消息页 */
-function onAdminBack(): void {
-  view.value = mobile.value ? 'me' : 'chat'
+/** 工作台 / 我的入口：打开完整通话记录，返回时回「我的」 */
+function openCallsFromMe(): void {
+  callsReturnView.value = 'me'
+  view.value = 'calls'
+}
+
+function onCallsBack(): void {
+  view.value = callsReturnView.value
+}
+
+/** 设置页 / 管理后台 / 收藏页返回「我的」 */
+function onSecondaryBack(): void {
+  view.value = 'me'
+}
+
+/** 工作台里点「未读消息 / 通讯录」等主 tab 快捷入口 */
+function onWorkbenchOpenTab(tab: 'chat' | 'contacts'): void {
+  view.value = tab
 }
 
 // 登录后挂实时通道；登出/会话失效时断开并清空聊天与通话状态，免得换账号后还看到上一个人的消息
@@ -265,6 +326,7 @@ watch(
       <span class="im-skel boot__nav" />
       <span class="im-skel boot__nav" />
       <span class="im-skel boot__nav" />
+      <span class="im-skel boot__nav" />
     </div>
     <div class="boot__list">
       <div class="boot__list-head">
@@ -301,39 +363,39 @@ watch(
         <button
           type="button"
           class="rail__item"
-          :class="{ 'is-active': view === 'chat' }"
-          :aria-current="view === 'chat' ? 'page' : undefined"
+          :class="{ 'is-active': activeNav === 'chat' }"
+          :aria-current="activeNav === 'chat' ? 'page' : undefined"
           title="消息"
           @click="view = 'chat'"
         >
           <AppIcon name="chat" :size="20" />
+          <span
+            v-if="messageBadge > 0"
+            class="rail__badge im-num"
+            :aria-label="`${messageBadge} 条未读或未接提醒`"
+          >
+            {{ badgeText(messageBadge) }}
+          </span>
           <span class="rail__label">消息</span>
         </button>
 
         <button
           type="button"
           class="rail__item"
-          :class="{ 'is-active': view === 'calls' }"
-          :aria-current="view === 'calls' ? 'page' : undefined"
-          title="通话"
-          @click="view = 'calls'"
+          :class="{ 'is-active': activeNav === 'workbench' }"
+          :aria-current="activeNav === 'workbench' ? 'page' : undefined"
+          title="工作台"
+          @click="view = 'workbench'"
         >
-          <AppIcon name="phone" :size="20" />
-          <span
-            v-if="callHistory.unseenMissedCount > 0"
-            class="rail__badge im-num"
-            :aria-label="`${callHistory.unseenMissedCount} 条未接来电`"
-          >
-            {{ callHistory.unseenMissedCount > 99 ? '99+' : callHistory.unseenMissedCount }}
-          </span>
-          <span class="rail__label">通话</span>
+          <AppIcon name="grid" :size="20" />
+          <span class="rail__label">工作台</span>
         </button>
 
         <button
           type="button"
           class="rail__item"
-          :class="{ 'is-active': view === 'contacts' }"
-          :aria-current="view === 'contacts' ? 'page' : undefined"
+          :class="{ 'is-active': activeNav === 'contacts' }"
+          :aria-current="activeNav === 'contacts' ? 'page' : undefined"
           title="通讯录"
           @click="view = 'contacts'"
         >
@@ -344,33 +406,19 @@ watch(
         <button
           type="button"
           class="rail__item"
-          :class="{ 'is-active': view === 'favorites' }"
-          :aria-current="view === 'favorites' ? 'page' : undefined"
-          title="收藏"
-          @click="view = 'favorites'"
+          :class="{ 'is-active': activeNav === 'me' }"
+          :aria-current="activeNav === 'me' ? 'page' : undefined"
+          title="我的"
+          @click="view = 'me'"
         >
-          <AppIcon name="star" :size="20" />
-          <span class="rail__label">收藏</span>
-        </button>
-
-        <!-- 管理后台入口仅管理员可见；非管理员不渲染 DOM -->
-        <button
-          v-if="session.user?.isAdmin"
-          type="button"
-          class="rail__item"
-          :class="{ 'is-active': view === 'admin' }"
-          :aria-current="view === 'admin' ? 'page' : undefined"
-          title="管理"
-          @click="view = 'admin'"
-        >
-          <AppIcon name="shield" :size="20" />
-          <span class="rail__label">管理</span>
+          <AppIcon name="user" :size="20" />
+          <span class="rail__label">我的</span>
         </button>
       </div>
 
       <div class="rail__foot">
         <span class="rail__name" :title="session.user.name">{{ session.user.name }}</span>
-        <!-- 设置页入口只在桌面 rail 出现；手机端从「我的」里的「通知与免打扰」进入 -->
+        <!-- 桌面 rail 底部保留设置与登出快捷入口；手机端从「我的」进入 -->
         <button
           type="button"
           class="rail__settings"
@@ -400,15 +448,30 @@ watch(
       <ChatView
         v-if="view === 'chat'"
         @pane-change="chatPane = $event"
+        @open-calls="openCallsFromChat"
       />
-      <FavoritesView v-else-if="view === 'favorites'" @open-message="openFavoriteMessage" />
-      <CallsView v-else-if="view === 'calls'" @open-chat="openChat" />
-      <SettingsView v-else-if="view === 'settings'" @back="onSettingsBack" />
-      <AdminView v-else-if="view === 'admin'" @back="onAdminBack" />
+      <WorkbenchView
+        v-else-if="view === 'workbench'"
+        @open-tab="onWorkbenchOpenTab"
+        @open-calls="openCallsFromMe"
+        @open-settings="view = 'settings'"
+        @open-chat="openChat"
+        @subpage-change="workbenchSubpage = $event"
+      />
+      <FavoritesView
+        v-else-if="view === 'favorites'"
+        @open-message="openFavoriteMessage"
+        @back="onSecondaryBack"
+      />
+      <CallsView v-else-if="view === 'calls'" @open-chat="openChat" @back="onCallsBack" />
+      <SettingsView v-else-if="view === 'settings'" @back="onSecondaryBack" />
+      <AdminView v-else-if="view === 'admin'" @back="onSecondaryBack" />
       <MeView
         v-else-if="view === 'me'"
         @open-settings="view = 'settings'"
         @open-admin="view = 'admin'"
+        @open-calls="openCallsFromMe"
+        @open-favorites="view = 'favorites'"
       />
       <ContactsView v-else @open-chat="openChat" />
     </div>
@@ -417,32 +480,40 @@ watch(
     <CallOverlay />
     <IncomingCallDialog />
 
-    <!-- 手机底部 tab：列表态显示；进聊天视图、设置页或管理后台后隐藏，把高度还给内容区 -->
-    <nav
-      v-if="
-        mobile &&
-        !(view === 'chat' && chatPane === 'chat') &&
-        view !== 'settings' &&
-        view !== 'admin'
-      "
-      class="tabbar"
-      aria-label="底部导航"
-    >
+    <!-- 手机底部 tab：固定 4 个主导航；进聊天视图、二级页面或工作台子页面后隐藏，把高度还给内容区 -->
+    <nav v-if="showTabbar" class="tabbar" aria-label="底部导航">
       <button
         type="button"
         class="tabbar__item"
-        :class="{ 'is-active': view === 'chat' }"
-        :aria-current="view === 'chat' ? 'page' : undefined"
+        :class="{ 'is-active': activeNav === 'chat' }"
+        :aria-current="activeNav === 'chat' ? 'page' : undefined"
         @click="view = 'chat'"
       >
         <AppIcon name="chat" :size="22" />
+        <span
+          v-if="messageBadge > 0"
+          class="tabbar__badge im-num"
+          :aria-label="`${messageBadge} 条未读或未接提醒`"
+        >
+          {{ badgeText(messageBadge) }}
+        </span>
         <span class="tabbar__label">消息</span>
       </button>
       <button
         type="button"
         class="tabbar__item"
-        :class="{ 'is-active': view === 'contacts' }"
-        :aria-current="view === 'contacts' ? 'page' : undefined"
+        :class="{ 'is-active': activeNav === 'workbench' }"
+        :aria-current="activeNav === 'workbench' ? 'page' : undefined"
+        @click="view = 'workbench'"
+      >
+        <AppIcon name="grid" :size="22" />
+        <span class="tabbar__label">工作台</span>
+      </button>
+      <button
+        type="button"
+        class="tabbar__item"
+        :class="{ 'is-active': activeNav === 'contacts' }"
+        :aria-current="activeNav === 'contacts' ? 'page' : undefined"
         @click="view = 'contacts'"
       >
         <AppIcon name="contacts" :size="22" />
@@ -451,35 +522,8 @@ watch(
       <button
         type="button"
         class="tabbar__item"
-        :class="{ 'is-active': view === 'calls' }"
-        :aria-current="view === 'calls' ? 'page' : undefined"
-        @click="view = 'calls'"
-      >
-        <AppIcon name="phone" :size="22" />
-        <span
-          v-if="callHistory.unseenMissedCount > 0"
-          class="tabbar__badge im-num"
-          :aria-label="`${callHistory.unseenMissedCount} 条未接来电`"
-        >
-          {{ callHistory.unseenMissedCount > 99 ? '99+' : callHistory.unseenMissedCount }}
-        </span>
-        <span class="tabbar__label">通话</span>
-      </button>
-      <button
-        type="button"
-        class="tabbar__item"
-        :class="{ 'is-active': view === 'favorites' }"
-        :aria-current="view === 'favorites' ? 'page' : undefined"
-        @click="view = 'favorites'"
-      >
-        <AppIcon name="star" :size="22" />
-        <span class="tabbar__label">收藏</span>
-      </button>
-      <button
-        type="button"
-        class="tabbar__item"
-        :class="{ 'is-active': view === 'me' }"
-        :aria-current="view === 'me' ? 'page' : undefined"
+        :class="{ 'is-active': activeNav === 'me' }"
+        :aria-current="activeNav === 'me' ? 'page' : undefined"
         @click="view = 'me'"
       >
         <AppIcon name="user" :size="22" />

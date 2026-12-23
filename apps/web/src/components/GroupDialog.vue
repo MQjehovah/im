@@ -98,9 +98,9 @@ const ANNOUNCEMENT_MAX_LENGTH = 2000
 /** 待办文本上限：与服务端 `GROUP_TODO_TEXT_MAX_LENGTH` 一致 */
 const TODO_TEXT_MAX_LENGTH = 500
 
-/** 群信息面板默认停在成员页；从公告条进入时直接停在公告页 */
+/** 群信息面板默认停在成员页；支持从公告条或工作台快捷工具直达指定标签页 */
 const tab = ref<InfoTab>(
-  props.mode === 'info' && props.initialTab === 'announcements' ? 'announcements' : 'members'
+  props.mode === 'info' && props.initialTab !== undefined ? props.initialTab : 'members'
 )
 
 /** 公告发布/编辑表单：只有 owner/admin 能打开；editingAnnouncementId 为 null 表示新建 */
@@ -867,8 +867,9 @@ onMounted(() => {
     void loadMembers(true)
     // 待办角标要显示未完成数：面板打开就拉一次，切到别的标签页也有数据
     void loadTodos()
-    // 从公告条「全部公告」进入时默认停在公告 Tab：打开即加载公告列表
+    // 从公告条或工作台快捷工具进入时直达指定标签页：打开即加载对应数据
     if (tab.value === 'announcements') void loadAnnouncements()
+    else if (tab.value === 'files') void loadFiles()
   }
 })
 </script>

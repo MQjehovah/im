@@ -48,6 +48,19 @@ type IconName =
   | 'users'
   | 'shield'
   | 'signal'
+  | 'grid'
+  | 'note'
+  | 'calendar'
+  | 'cloud'
+  | 'sparkles'
+  | 'folder'
+  | 'upload'
+  | 'trash'
+  | 'external'
+  | 'chevron-right'
+  | 'arrow-left'
+  | 'store'
+  | 'hub'
 
 withDefaults(defineProps<{ name: IconName; size?: number }>(), { size: 18 })
 </script>
@@ -65,8 +78,62 @@ withDefaults(defineProps<{ name: IconName; size?: number }>(), { size: 18 })
     aria-hidden="true"
     focusable="false"
   >
+    <!-- 工作台 -->
+    <template v-if="name === 'grid'">
+      <rect x="3.5" y="3.5" width="7" height="7" rx="1.5" />
+      <rect x="13.5" y="3.5" width="7" height="7" rx="1.5" />
+      <rect x="3.5" y="13.5" width="7" height="7" rx="1.5" />
+      <rect x="13.5" y="13.5" width="7" height="7" rx="1.5" />
+    </template>
+
+    <template v-else-if="name === 'note'">
+      <path d="M5 4.5h14a1.5 1.5 0 0 1 1.5 1.5v12a1.5 1.5 0 0 1-1.5 1.5H5A1.5 1.5 0 0 1 3.5 18V6A1.5 1.5 0 0 1 5 4.5Z" />
+      <path d="M8 9h8M8 12.5h5" />
+    </template>
+
+    <template v-else-if="name === 'calendar'">
+      <rect x="3.5" y="5" width="17" height="15" rx="2" />
+      <path d="M3.5 9.5h17M8 3.5v3M16 3.5v3" />
+    </template>
+
+    <template v-else-if="name === 'cloud'">
+      <path d="M7.2 18.5h9.9a3.9 3.9 0 0 0 .8-7.7 5.6 5.6 0 0 0-10.8-1.4 4.6 4.6 0 0 0 .1 9.1Z" />
+    </template>
+
+    <template v-else-if="name === 'sparkles'">
+      <path d="M12 3.5 13.8 9l5.5 1.8-5.5 1.8L12 18l-1.8-5.4L4.7 10.8 10.2 9z" />
+      <path d="M18.5 16.5v4M16.5 18.5h4" />
+    </template>
+
+    <template v-else-if="name === 'folder'">
+      <path d="M3.5 7.5a1.8 1.8 0 0 1 1.8-1.8h4l2 2.2h7.4a1.8 1.8 0 0 1 1.8 1.8v8.5a1.8 1.8 0 0 1-1.8 1.8H5.3a1.8 1.8 0 0 1-1.8-1.8z" />
+    </template>
+
+    <template v-else-if="name === 'upload'">
+      <path d="M12 15.5V4.2M7.4 8.8 12 4.2l4.6 4.6" />
+      <path d="M4.5 19.5h15" />
+    </template>
+
+    <template v-else-if="name === 'trash'">
+      <path d="M4.5 7h15M9 7V4.5h6V7M6.5 7l.8 12.5h9.4L17.5 7" />
+      <path d="M10 10.5v5.5M14 10.5v5.5" />
+    </template>
+
+    <template v-else-if="name === 'external'">
+      <path d="M14 4.5h5.5V10M19.5 4.5l-8.4 8.4" />
+      <path d="M11 6.5H6.5a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h9a2 2 0 0 0 2-2V13" />
+    </template>
+
+    <template v-else-if="name === 'chevron-right'">
+      <path d="M9.5 6 15 12l-5.5 6" />
+    </template>
+
+    <template v-else-if="name === 'arrow-left'">
+      <path d="M19 12H5M11 6l-6 6 6 6" />
+    </template>
+
     <!-- 会话 -->
-    <template v-if="name === 'chat'">
+    <template v-else-if="name === 'chat'">
       <path d="M20.5 11.6a8.4 8.4 0 0 1-12.2 7.5L3.5 20.3l1.2-4.6A8.4 8.4 0 1 1 20.5 11.6Z" />
       <path d="M8.5 11.5h.01M12 11.5h.01M15.5 11.5h.01" />
     </template>
@@ -329,6 +396,24 @@ withDefaults(defineProps<{ name: IconName; size?: number }>(), { size: 18 })
       <path d="M9.5 19.5v-8" />
       <path d="M14.5 19.5v-12" />
       <path d="M19.5 19.5v-15" />
+    </template>
+
+    <!-- 市场：店铺门面 -->
+    <template v-else-if="name === 'store'">
+      <path d="M4.5 9.5 6 4.5h12l1.5 5" />
+      <path d="M4.5 9.5a2.5 2.5 0 0 0 5 0 2.5 2.5 0 0 0 5 0 2.5 2.5 0 0 0 5 0" />
+      <path d="M5.5 12v7.5h13V12" />
+      <path d="M9.5 19.5v-5h5v5" />
+    </template>
+
+    <!-- 模型网关：中心节点与连接 -->
+    <template v-else-if="name === 'hub'">
+      <circle cx="12" cy="12" r="2.4" />
+      <circle cx="5" cy="5.5" r="1.7" />
+      <circle cx="19" cy="5.5" r="1.7" />
+      <circle cx="5" cy="18.5" r="1.7" />
+      <circle cx="19" cy="18.5" r="1.7" />
+      <path d="m6.4 6.8 3.7 3.3M17.6 6.8l-3.7 3.3M6.4 17.2l3.7-3.3M17.6 17.2l-3.7-3.3" />
     </template>
   </svg>
 </template>
