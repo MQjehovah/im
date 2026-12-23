@@ -118,7 +118,7 @@ export async function exchangeCode(p: {
   code: string
   verifier: string
   fetchImpl?: typeof fetch
-}): Promise<{ idToken: string; accessToken: string }> {
+}): Promise<{ idToken: string; accessToken: string; refreshToken?: string }> {
   const fetchImpl = p.fetchImpl ?? fetch
 
   const body = new URLSearchParams({
@@ -164,12 +164,22 @@ export async function exchangeCode(p: {
     throw new Error('SSO 令牌接口返回的不是合法的 JSON 对象')
   }
 
-  const tokenResponse = payload as { id_token?: unknown; access_token?: unknown }
+  const tokenResponse = payload as {
+    id_token?: unknown
+    access_token?: unknown
+    refresh_token?: unknown
+  }
   if (typeof tokenResponse.id_token !== 'string' || typeof tokenResponse.access_token !== 'string') {
     throw new Error('SSO 令牌接口返回缺少 id_token 或 access_token')
   }
 
-  return { idToken: tokenResponse.id_token, accessToken: tokenResponse.access_token }
+  return {
+    idToken: tokenResponse.id_token,
+    accessToken: tokenResponse.access_token,
+    ...(typeof tokenResponse.refresh_token === 'string' && tokenResponse.refresh_token !== ''
+      ? { refreshToken: tokenResponse.refresh_token }
+      : {})
+  }
 }
 
 /**

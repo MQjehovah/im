@@ -78,6 +78,7 @@ import type {
   Repos,
   SearchOptions,
   SessionRepo,
+  SsoCredentialRepo,
   UpsertUserInput,
   UserRepo,
   UserRow
@@ -194,6 +195,8 @@ export function createFakeRepos(): Repos {
   const calendarRows = new Map<string, CalendarEventRow>()
   // 个人云盘：id -> 行
   const driveRows = new Map<string, DriveItemRow>()
+  // SSO 刷新令牌托管：userId -> 密文
+  const ssoCredentialRows = new Map<string, string>()
   // 通话/会议：id -> 行
   const callRows = new Map<string, CallRow>()
   // 参与者：`${callId}:${userId}` -> 行
@@ -2188,6 +2191,21 @@ export function createFakeRepos(): Repos {
     }
   }
 
+  const ssoCredentials: SsoCredentialRepo = {
+    async save(userId: string, refreshCipher: string): Promise<void> {
+      ssoCredentialRows.set(userId, refreshCipher)
+    },
+
+    async find(userId: string): Promise<{ userId: string; refreshCipher: string } | null> {
+      const refreshCipher = ssoCredentialRows.get(userId)
+      return refreshCipher === undefined ? null : { userId, refreshCipher }
+    },
+
+    async remove(userId: string): Promise<void> {
+      ssoCredentialRows.delete(userId)
+    }
+  }
+
   return {
     users,
     sessions,
@@ -2208,6 +2226,7 @@ export function createFakeRepos(): Repos {
     calls,
     calendar,
     drive,
+    ssoCredentials,
     audit
   }
 }

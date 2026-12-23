@@ -12,14 +12,12 @@ if (-not $BaseHref.EndsWith("/")) { $BaseHref = "$BaseHref/" }
 
 Set-Location (Join-Path $PSScriptRoot "..")
 $apiBase = "$Origin/im"
-$ragBase = "$Origin/rag"
 $redirectUri = "$Origin$BaseHref"
 $tokenUrl = "${Origin}${BaseHref}sso-token"
 
 flutter build web `
     "--base-href=$BaseHref" `
     "--dart-define=IM_API_BASE=$apiBase" `
-    "--dart-define=IM_RAG_BASE=$ragBase" `
     "--dart-define=IM_OIDC_REDIRECT_URI=$redirectUri" `
     "--dart-define=IM_SSO_TOKEN_URL=$tokenUrl"
 

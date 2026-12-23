@@ -9,6 +9,7 @@ import 'package:uuid/uuid.dart';
 import 'config.dart';
 import 'http_client.dart';
 import 'models.dart';
+import 'note_models.dart';
 
 class ApiException implements Exception {
   final int statusCode;
@@ -121,7 +122,11 @@ class ApiClient {
   }
 
   /// 用 SSO 的 id_token 换 IM 会话 Cookie（复用桌面端接口）。
-  Future<void> exchangeDesktopIdToken(String idToken) async {
+  /// [refreshToken] 由 IM 后端加密托管，供后端插件代换 RAG/Agent 下游令牌。
+  Future<void> exchangeDesktopIdToken(
+    String idToken, {
+    String? refreshToken,
+  }) async {
     final uri = Uri.parse(AppConfig.apiUrl('/api/auth/desktop-exchange'));
     http.Response response;
     try {
@@ -132,7 +137,11 @@ class ApiClient {
               'Content-Type': 'application/json',
               'Accept': 'application/json',
             },
-            body: jsonEncode({'idToken': idToken}),
+            body: jsonEncode({
+              'idToken': idToken,
+              if (refreshToken != null && refreshToken.isNotEmpty)
+                'refreshToken': refreshToken,
+            }),
           )
           .timeout(const Duration(seconds: 20));
     } on TimeoutException {
@@ -898,6 +907,155 @@ class ApiClient {
       return (data['unseenMissedCount'] as num).toInt();
     }
     return 0;
+  }
+
+  // ------------------------------------------------------------------ //
+  //  笔记（IM 后端 notes 插件，封装 RAG 现有能力）
+  // ------------------------------------------------------------------ //
+
+  Future<List<RagNotebook>> listNotebooks() async {
+    final data = await _request('GET', '/api/notes/notebooks');
+    if (data is! Map || data['notebooks'] is! List) return const [];
+    return (data['notebooks'] as List)
+        .whereType<Map>()
+        .map((e) => RagNotebook.fromJson(Map<String, dynamic>.from(e)))
+        .toList();
+  }
+
+  Future<List<RagNoteSummary>> listNotes({
+    String? notebookId,
+    int page = 1,
+    int pageSize = 50,
+  }) async {
+    final data = await _request(
+      'GET',
+      '/api/notes',
+      query: {
+        'page': '$page',
+        'page_size': '$pageSize',
+        if (notebookId != null && notebookId.isNotEmpty) 'notebook_id': notebookId,
+      },
+    );
+    if (data is! Map || data['items'] is! List) return const [];
+    return (data['items'] as List)
+        .whereType<Map>()
+        .map((e) => RagNoteSummary.fromJson(Map<String, dynamic>.from(e)))
+        .toList();
+  }
+
+  Future<List<RagNoteSummary>> listRecentNotes({int limit = 12}) async {
+    final data = await _request(
+      'GET',
+      '/api/notes/recent',
+      query: {'limit': '$limit'},
+    );
+    if (data is! Map || data['items'] is! List) return const [];
+    return (data['items'] as List)
+        .whereType<Map>()
+        .map((e) => RagNoteSummary.fromJson(Map<String, dynamic>.from(e)))
+        .toList();
+  }
+
+  Future<void> touchRecentNote(String id) async {
+    try {
+      await _request(
+        'POST',
+        '/api/notes/${Uri.encodeComponent(id)}/recent',
+      );
+    } catch (_) {
+      // 记录最近访问失败不影响编辑
+    }
+  }
+
+  Future<RagNote> getNote(String id) async {
+    final data = await _request(
+      'GET',
+      '/api/notes/${Uri.encodeComponent(id)}',
+    );
+    if (data is! Map) throw const ApiException(500, '笔记响应格式有误');
+    return RagNote.fromJson(Map<String, dynamic>.from(data));
+  }
+
+  Future<RagNote> createNote({
+    required String title,
+    String content = '',
+    String? notebookId,
+  }) async {
+    final body = <String, dynamic>{'title': title, 'content': content};
+    if (notebookId != null && notebookId.isNotEmpty) {
+      body['notebook_id'] = notebookId;
+    }
+    final data = await _request('POST', '/api/notes', body: body);
+    if (data is! Map) throw const ApiException(500, '笔记保存响应格式有误');
+    return RagNote.fromJson(Map<String, dynamic>.from(data));
+  }
+
+  Future<RagNote> updateNote(
+    String id, {
+    String? title,
+    String? content,
+  }) async {
+    final body = <String, dynamic>{};
+    if (title != null) body['title'] = title;
+    if (content != null) body['content'] = content;
+    final data = await _request(
+      'PUT',
+      '/api/notes/${Uri.encodeComponent(id)}',
+      body: body,
+    );
+    if (data is! Map) throw const ApiException(500, '笔记保存响应格式有误');
+    return RagNote.fromJson(Map<String, dynamic>.from(data));
+  }
+
+  Future<void> deleteNote(String id) async {
+    await _request('DELETE', '/api/notes/${Uri.encodeComponent(id)}');
+  }
+
+  Future<List<RagSearchHit>> searchNotes(String query, {int topK = 20}) async {
+    final data = await _request(
+      'POST',
+      '/api/notes/search',
+      body: {'query': query, 'top_k': topK},
+    );
+    if (data is! Map || data['results'] is! List) return const [];
+    return (data['results'] as List)
+        .whereType<Map>()
+        .map((e) => RagSearchHit.fromJson(Map<String, dynamic>.from(e)))
+        .toList();
+  }
+
+  // ------------------------------------------------------------------ //
+  //  零号员工（IM 后端 agent 插件，封装 Agent 能力）
+  // ------------------------------------------------------------------ //
+
+  Future<ZeroEmployeeStatus> getZeroEmployeeStatus() async {
+    final data = await _request('GET', '/api/agent/status');
+    if (data is! Map) throw const ApiException(500, '零号员工状态响应格式有误');
+    return ZeroEmployeeStatus.fromJson(Map<String, dynamic>.from(data));
+  }
+
+  Future<List<ZeroEmployeeSession>> getZeroEmployeeSessions({int limit = 5}) async {
+    final data = await _request(
+      'GET',
+      '/api/agent/sessions',
+      query: {'limit': '$limit'},
+    );
+    if (data is! Map || data['sessions'] is! List) return const [];
+    return (data['sessions'] as List)
+        .whereType<Map>()
+        .map((e) => ZeroEmployeeSession.fromJson(Map<String, dynamic>.from(e)))
+        .toList();
+  }
+
+  Future<Map<String, dynamic>> askZeroEmployee(
+    String message, {
+    String? sessionId,
+  }) async {
+    final body = <String, dynamic>{'message': message};
+    if (sessionId != null && sessionId.isNotEmpty) body['session_id'] = sessionId;
+    final data = await _request('POST', '/api/agent/chat', body: body);
+    if (data is! Map) throw const ApiException(500, '零号员工对话响应格式有误');
+    return Map<String, dynamic>.from(data);
   }
 
   // ------------------------------------------------------------------ //

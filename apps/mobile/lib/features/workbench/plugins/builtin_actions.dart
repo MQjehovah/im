@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+﻿import 'package:flutter/material.dart';
 
 import '../../../theme/app_theme.dart';
 import '../../drive/drive_page.dart';
@@ -78,7 +78,7 @@ class DriveAction extends WorkbenchActionPlugin {
 
 class ZeroEmployeeAction extends WorkbenchActionPlugin {
   @override
-  String get id => 'tools.zero_employee';
+  String get id => 'tools.agent';
   @override
   String get title => '零号员工';
   @override

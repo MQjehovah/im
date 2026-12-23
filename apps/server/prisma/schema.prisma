@@ -404,6 +404,14 @@ model AuditLog {
   @@index([action, createdAt])
 }
 
+/// 用户 SSO 刷新令牌托管：供 IM 后端插件（笔记/RAG、零号员工/Agent）代用户换取下游令牌。
+/// 只存 AES-256-GCM 密文，明文仅在进程内存中短暂用于换取 downstream token。
+model SsoCredential {
+  userId        String   @id
+  refreshCipher String
+  updatedAt     DateTime @updatedAt
+}
+
 /// 个人日程：工作台「日程」插件使用，按 ownerId 隔离。
 model CalendarEvent {
   id            String   @id @default(uuid())

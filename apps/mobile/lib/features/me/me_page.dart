@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import '../../app.dart';
 import '../../core/config.dart';
@@ -18,6 +19,27 @@ class MePage extends StatelessWidget {
         WsConnectionState.offline => '连接已断开，自动重连中',
         WsConnectionState.idle => '未连接',
       };
+
+  Future<void> _openLink(BuildContext context, String path) async {
+    final url = AppConfig.platformUrl(path);
+    try {
+      final ok = await launchUrl(
+        Uri.parse(url),
+        mode: LaunchMode.externalApplication,
+      );
+      if (!ok && context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('无法打开链接：$url')),
+        );
+      }
+    } catch (_) {
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('无法打开链接：$url')),
+        );
+      }
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -142,6 +164,32 @@ class MePage extends StatelessWidget {
               ],
             ),
           ),
+          if (me.isAdmin) ...[
+            const SizedBox(height: 14),
+            Container(
+              decoration: BoxDecoration(
+                color: AppColors.surface,
+                borderRadius: BorderRadius.circular(AppRadius.lg),
+                border: Border.all(color: AppColors.borderWeak),
+              ),
+              child: Column(
+                children: [
+                  _MenuRow(
+                    icon: Icons.admin_panel_settings_outlined,
+                    iconColor: AppColors.accent,
+                    title: '管理后台',
+                    subtitle: '应用、机器人、目录同步与审计日志',
+                    trailing: const Icon(
+                      Icons.open_in_new_rounded,
+                      size: 16,
+                      color: AppColors.textQuaternary,
+                    ),
+                    onTap: () => _openLink(context, '/im/'),
+                  ),
+                ],
+              ),
+            ),
+          ],
           const SizedBox(height: 14),
           Container(
             decoration: BoxDecoration(

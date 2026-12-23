@@ -1,4 +1,4 @@
-import 'package:flutter_test/flutter_test.dart';
+﻿import 'package:flutter_test/flutter_test.dart';
 import 'package:im_mobile/core/models.dart';
 import 'package:im_mobile/features/workbench/workbench_plugin.dart';
 import 'package:im_mobile/features/workbench/workbench_registry.dart';
@@ -26,7 +26,7 @@ void main() {
         plugins.map((p) => p.id).toList(),
         containsAll([
           'core.overview',
-          'core.zero_employee',
+          'core.agent',
           'core.quick_tools',
           'core.notes',
           'core.schedule',
@@ -46,7 +46,7 @@ void main() {
         'tools.notes',
         'tools.schedule',
         'tools.drive',
-        'tools.zero_employee',
+        'tools.agent',
         'tools.create_meeting',
         'tools.search_messages',
         'tools.call_history',

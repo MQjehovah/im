@@ -1258,6 +1258,13 @@ export interface DriveRepo {
   deleteMany(ids: string[]): Promise<number>
 }
 
+/** 用户 SSO 刷新令牌托管（密文存储） */
+export interface SsoCredentialRepo {
+  save(userId: string, refreshCipher: string): Promise<void>
+  find(userId: string): Promise<{ userId: string; refreshCipher: string } | null>
+  remove(userId: string): Promise<void>
+}
+
 /** 一套仓储；真实实现走 Prisma，测试用内存 fake，二者同契约 */
 export interface Repos {
   users: UserRepo
@@ -1289,5 +1296,7 @@ export interface Repos {
   calendar: CalendarRepo
   /** 个人云盘 */
   drive: DriveRepo
+  /** 用户 SSO 刷新令牌托管 */
+  ssoCredentials: SsoCredentialRepo
   audit: AuditRepo
 }

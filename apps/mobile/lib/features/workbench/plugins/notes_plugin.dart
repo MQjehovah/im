@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+﻿import 'package:flutter/material.dart';
 
 import '../../../state/app_state.dart';
 import '../../../theme/app_theme.dart';
@@ -50,11 +50,11 @@ class _NotesSectionState extends State<_NotesSection> {
         _error = null;
       });
     }
-    final rag = widget.ctx.app.rag;
+    final api = widget.ctx.app.api;
     try {
-      var recent = await rag.listRecentNotes(limit: 3);
+      var recent = await api.listRecentNotes(limit: 3);
       if (recent.isEmpty) {
-        recent = await rag.listNotes(pageSize: 3);
+        recent = await api.listNotes(pageSize: 3);
       }
       if (!mounted) return;
       setState(() {

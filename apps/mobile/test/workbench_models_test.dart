@@ -1,34 +1,6 @@
-import 'dart:convert';
-
 import 'package:flutter_test/flutter_test.dart';
-import 'package:http/http.dart' as http;
-import 'package:http/testing.dart';
 import 'package:im_mobile/core/models.dart';
-import 'package:im_mobile/core/rag_auth.dart';
-
-class _MemoryTokenStore extends RagTokenStore {
-  String? accessToken;
-  String? refreshToken;
-  DateTime? expiresAt;
-
-  @override
-  Future<StoredRagTokens> read() async => StoredRagTokens(
-    accessToken: accessToken,
-    refreshToken: refreshToken,
-    expiresAt: expiresAt,
-  );
-
-  @override
-  Future<void> write({
-    String? accessToken,
-    String? refreshToken,
-    DateTime? expiresAt,
-  }) async {
-    this.accessToken = accessToken;
-    this.refreshToken = refreshToken;
-    this.expiresAt = expiresAt;
-  }
-}
+import 'package:im_mobile/core/note_models.dart';
 
 void main() {
   test('CalendarEvent and DriveListing parse server payloads', () {
@@ -93,53 +65,59 @@ void main() {
     expect(listing.trashCount, 1);
   });
 
-  test('RagAuth exchanges id_token and refreshes via refresh_token', () async {
-    final requests = <Map<String, String>>[];
-    final client = MockClient((request) async {
-      final form = Uri.splitQueryString(request.body);
-      requests.add(form);
-      if (form['grant_type'] ==
-          'urn:ietf:params:oauth:grant-type:token-exchange') {
-        expect(form['client_id'], 'im');
-        expect(form['audience'], 'gateway');
-        expect(form['subject_token'], startsWith('id-'));
-        return http.Response(
-          jsonEncode({
-            'access_token': 'gw-${form['subject_token']}',
-            'expires_in': 3600,
-          }),
-          200,
-          headers: {'content-type': 'application/json'},
-        );
-      }
-      if (form['grant_type'] == 'refresh_token') {
-        return http.Response(
-          jsonEncode({'id_token': 'id-2', 'refresh_token': 'r-2'}),
-          200,
-          headers: {'content-type': 'application/json'},
-        );
-      }
-      return http.Response('{}', 400);
+  test('Note models and zero-employee status parse backend plugin payloads', () {
+    final notebook = RagNotebook.fromJson({
+      'id': 'nb1',
+      'name': '产品知识库',
+      'icon': '📘',
+      'description': '需求与复盘',
     });
-    final store = _MemoryTokenStore();
-    final auth = RagAuth(store: store, client: client);
+    expect(notebook.id, 'nb1');
+    expect(notebook.name, '产品知识库');
 
-    await auth.acceptLogin(idToken: 'id-1', refreshToken: 'r-1');
-    expect(await auth.ensureAccessToken(), 'gw-id-1');
-    expect(store.refreshToken, 'r-1');
-    expect(store.accessToken, 'gw-id-1');
+    final summary = RagNoteSummary.fromJson({
+      'id': 'n1',
+      'title': 'Phase 1 复盘',
+      'notebook_id': 'nb1',
+      'icon': '📝',
+      'updated_at': '2026-12-23T02:00:00.000Z',
+    });
+    expect(summary.id, 'n1');
+    expect(summary.notebookId, 'nb1');
+    expect(summary.updatedAt, isNotNull);
 
-    await auth.invalidateAccessToken();
-    expect(await auth.ensureAccessToken(), 'gw-id-2');
-    expect(store.refreshToken, 'r-2');
-    expect(requests.map((r) => r['grant_type']).toList(), [
-      'urn:ietf:params:oauth:grant-type:token-exchange',
-      'refresh_token',
-      'urn:ietf:params:oauth:grant-type:token-exchange',
-    ]);
+    final hit = RagSearchHit.fromJson({
+      'id': 'n1',
+      'title': 'Phase 1 复盘',
+      'content': '摘要',
+      'score': 0.92,
+      'source': 'bm25',
+    });
+    expect(hit.score, 0.92);
+    expect(hit.source, 'bm25');
 
-    await auth.clear();
-    expect(store.accessToken, isNull);
-    expect(store.refreshToken, isNull);
+    final status = ZeroEmployeeStatus.fromJson({
+      'name': '零号员工',
+      'description': '在线 AI 同事',
+      'status': 'idle',
+      'model': 'mock-model',
+      'tools': ['a', 'b'],
+      'subagents': [],
+    });
+    expect(status.name, '零号员工');
+    expect(status.model, 'mock-model');
+    expect(status.toolCount, 2);
+
+    final session = ZeroEmployeeSession.fromJson({
+      'id': 'web:1',
+      'title': '最近对话',
+      'channel': 'web',
+      'messages': 4,
+      'last_accessed': '2026-12-23T02:00:00.000Z',
+    });
+    expect(session.id, 'web:1');
+    expect(session.title, '最近对话');
+    expect(session.messages, 4);
+    expect(session.lastAccessed, isNotNull);
   });
 }

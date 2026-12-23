@@ -4,8 +4,8 @@
  * - 静态托管 apps/mobile/build/web
  * - /im/* 转发到 https://ai.xzrobot.com/im/*（服务端设置 Cookie，代理去掉 Secure 以便本地 http 使用）
  * - /im/ws WebSocket 转发到线上（把 Origin 改写为 https://ai.xzrobot.com 通过服务端 WS 校验）
- * - /sso/* 转发到 https://auth.xzrobot.com/*（Web 端 token 交换与笔记凭证续期走同源，避免 SSO 无 CORS）
- * - /rag/* 转发到 https://ai.xzrobot.com/rag/*（笔记插件调用 RAG 现有接口，携带 Bearer gateway token）
+ * - /sso/* 转发到 https://auth.xzrobot.com/*（Web 端 OIDC 换码走同源，避免 SSO 无 CORS）
+ *   （笔记/零号员工由 IM 后端插件代调用，不再需要前端直连 /rag 或 /agent）
  *
  * 用法：node tool/web_dev_proxy.mjs [port]
  */
@@ -189,10 +189,6 @@ const server = http.createServer((req, res) => {
     proxyHttp(req, res);
     return;
   }
-  if (req.url.startsWith('/rag/') || req.url === '/rag') {
-    proxyHttp(req, res);
-    return;
-  }
   serveStatic(req, res);
 });
 
@@ -209,5 +205,4 @@ server.listen(PORT, '127.0.0.1', () => {
   console.log(`  static: ${WEB_ROOT}`);
   console.log(`  /im/* -> https://${IM_UPSTREAM}/im/*`);
   console.log(`  /sso/* -> https://${SSO_UPSTREAM}/*`);
-  console.log(`  /rag/* -> https://${IM_UPSTREAM}/rag/*`);
 });

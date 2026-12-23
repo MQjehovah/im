@@ -16,6 +16,7 @@ import {
   verifyIdToken
 } from './auth/oidc.ts'
 import { registerAuthRoutes, type OidcPort } from './auth/routes.ts'
+import { SsoTokenService } from './auth/ssoTokens.ts'
 import {
   createBus,
   publishToMembers,
@@ -148,6 +149,8 @@ export interface BuildAppOptions {
    * 缺省按注册表 + CALLS_PROVIDER 装配：未配置 LIVEKIT_* 时 active 为 null（通话接口 503）。
    */
   rtc?: CallRtcDeps
+  /** 后端插件访问上游（RAG/Agent/SSO token）的 fetch 实现；测试可注入替身（绝不触网） */
+  upstreamFetch?: typeof fetch
 }
 
 /**
@@ -424,10 +427,17 @@ export function buildApp(opts: BuildAppOptions = {}): FastifyInstance {
   // 暴露给启动流程建桶用；路由仍走依赖注入
   app.decorate('imObjectStore', objectStore)
 
+  const ssoTokens = new SsoTokenService({
+    repos: resolvedRepos,
+    config,
+    ...(opts.upstreamFetch === undefined ? {} : { fetchImpl: opts.upstreamFetch })
+  })
+
   registerAuthRoutes(app, {
     config,
     repos: resolvedRepos,
     oidc: opts.oidc ?? createDefaultOidcPort(config.ssoIssuer),
+    ssoTokens,
     ...(rateLimit === undefined ? {} : { rateLimit }),
     audit
   })
@@ -711,6 +721,9 @@ export function buildApp(opts: BuildAppOptions = {}): FastifyInstance {
     config,
     repos: resolvedRepos,
     objectStore,
+    getUpstreamToken: (userId, audience, options) =>
+      ssoTokens.getToken(userId, audience, options),
+    fetchImpl: opts.upstreamFetch ?? fetch,
     ...(rateLimit === undefined ? {} : { rateLimit }),
     log: (detail, message) => app.log.info(detail, message)
   })

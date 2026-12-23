@@ -1,9 +1,9 @@
-import 'dart:async';
+﻿import 'dart:async';
 
 import 'package:flutter/material.dart';
 
 import '../../app.dart';
-import '../../core/rag_client.dart';
+import '../../core/note_models.dart';
 import '../../state/app_state.dart';
 import '../../theme/app_theme.dart';
 
@@ -66,7 +66,7 @@ class _NoteEditorPageState extends State<NoteEditorPage> {
       _error = null;
     });
     try {
-      final note = await app.rag.getNote(widget.noteId!);
+      final note = await app.api.getNote(widget.noteId!);
       if (!mounted) return;
       setState(() {
         _note = note;
@@ -75,7 +75,7 @@ class _NoteEditorPageState extends State<NoteEditorPage> {
         _notebookId = note.notebookId.isEmpty ? null : note.notebookId;
         _loading = false;
       });
-      unawaited(app.rag.touchRecentNote(note.id));
+      unawaited(app.api.touchRecentNote(note.id));
     } catch (e) {
       if (!mounted) return;
       setState(() {
@@ -85,10 +85,7 @@ class _NoteEditorPageState extends State<NoteEditorPage> {
     }
   }
 
-  String _messageOf(Object error) {
-    if (error is RagException) return error.message;
-    return error.toString().replaceFirst('Exception: ', '');
-  }
+  String _messageOf(Object error) => AppState.messageOf(error);
 
   Future<void> _save() async {
     final app = _app;
@@ -100,14 +97,14 @@ class _NoteEditorPageState extends State<NoteEditorPage> {
     setState(() => _saving = true);
     try {
       if (_isEditing) {
-        final updated = await app.rag.updateNote(
+        final updated = await app.api.updateNote(
           widget.noteId!,
           title: title,
           content: content,
         );
         _note = updated;
       } else {
-        final created = await app.rag.createNote(
+        final created = await app.api.createNote(
           title: title,
           content: content,
           notebookId: _notebookId,
@@ -149,7 +146,7 @@ class _NoteEditorPageState extends State<NoteEditorPage> {
     if (confirmed != true || !mounted) return;
     setState(() => _saving = true);
     try {
-      await app.rag.deleteNote(widget.noteId!);
+      await app.api.deleteNote(widget.noteId!);
       if (!mounted) return;
       Navigator.of(context).pop(true);
     } catch (e) {

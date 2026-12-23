@@ -858,6 +858,64 @@ class CallHistoryItem {
   }
 }
 
+class ZeroEmployeeStatus {
+  final String name;
+  final String description;
+  final String status;
+  final String model;
+  final int toolCount;
+  final int subagentCount;
+
+  const ZeroEmployeeStatus({
+    required this.name,
+    required this.description,
+    required this.status,
+    required this.model,
+    required this.toolCount,
+    required this.subagentCount,
+  });
+
+  factory ZeroEmployeeStatus.fromJson(Map<String, dynamic> json) =>
+      ZeroEmployeeStatus(
+        name: _str(json['name'], '零号员工'),
+        description: _str(json['description']),
+        status: _str(json['status'], 'idle'),
+        model: _str(json['model']),
+        toolCount: json['tools'] is List ? (json['tools'] as List).length : 0,
+        subagentCount: json['subagents'] is List
+            ? (json['subagents'] as List).length
+            : 0,
+      );
+}
+
+class ZeroEmployeeSession {
+  final String id;
+  final String title;
+  final String channel;
+  final int messages;
+  final DateTime? lastAccessed;
+
+  const ZeroEmployeeSession({
+    required this.id,
+    required this.title,
+    required this.channel,
+    required this.messages,
+    this.lastAccessed,
+  });
+
+  factory ZeroEmployeeSession.fromJson(Map<String, dynamic> json) {
+    final id = _str(json['id']);
+    final rawTitle = _str(json['title']).trim();
+    return ZeroEmployeeSession(
+      id: id,
+      title: rawTitle.isEmpty ? '新对话' : rawTitle,
+      channel: _str(json['channel'], 'web'),
+      messages: _int(json['messages']),
+      lastAccessed: parseTime(json['last_accessed']),
+    );
+  }
+}
+
 class CalendarEvent {
   final String id;
   final String title;

@@ -1,4 +1,4 @@
-import 'dart:async';
+﻿import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 
@@ -7,8 +7,6 @@ import '../core/app_messenger.dart';
 import '../core/auth_service.dart';
 import '../core/models.dart';
 import '../core/notification_service.dart';
-import '../core/rag_auth.dart';
-import '../core/rag_client.dart';
 import '../core/session_store.dart';
 import '../core/ws_client.dart';
 import '../features/call/call_controller.dart';
@@ -24,8 +22,6 @@ class AppState extends ChangeNotifier {
   final ApiClient api = ApiClient();
   final SessionStore sessionStore = SessionStore();
   final NotificationService notifications = NotificationService();
-  final RagAuth ragAuth = RagAuth();
-  late final RagClient rag;
   late final AuthService authService;
   late final WsClient wsClient;
 
@@ -66,8 +62,7 @@ class AppState extends ChangeNotifier {
   bool _handlingUnauthorized = false;
 
   AppState() {
-    authService = AuthService(api: api, store: sessionStore, ragAuth: ragAuth);
-    rag = RagClient(auth: ragAuth);
+    authService = AuthService(api: api, store: sessionStore);
     wsClient = WsClient(onEvent: _onWsEvent, onState: _onWsState);
     call = CallController(
       api: api,
@@ -101,7 +96,6 @@ class AppState extends ChangeNotifier {
     call.dispose();
     wsClient.close();
     api.close();
-    rag.close();
     authService.bridge.dispose();
     super.dispose();
   }
@@ -174,7 +168,6 @@ class AppState extends ChangeNotifier {
     await wsClient.close();
     api.cookieToken = null;
     await sessionStore.clear();
-    await ragAuth.clear();
     me = null;
     conversations = [];
     conversationsError = null;

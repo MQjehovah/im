@@ -155,7 +155,12 @@ const envSchema = z.object({
   // 新通话/会议使用的 RTC 提供方插件名；缺省 livekit，写成未注册的名字会在启动时报错
   CALLS_PROVIDER: z.preprocess(emptyToUndefined, z.string().min(1).default('livekit')),
   // 后端功能插件启用清单（逗号分隔，如 calendar,drive）；留空 = 全部启用
-  IM_PLUGINS: z.preprocess(emptyToUndefined, z.string().optional())
+  IM_PLUGINS: z.preprocess(emptyToUndefined, z.string().optional()),
+  // 后端插件上游地址（默认走公网同域名；容器内可访问）
+  IM_RAG_BASE_URL: z.preprocess(emptyToUndefined, z.string().min(1).optional()),
+  IM_AGENT_BASE_URL: z.preprocess(emptyToUndefined, z.string().min(1).optional()),
+  // 服务端调用 SSO token 端点地址（缺省为 SSO_ISSUER + /token）
+  IM_SSO_TOKEN_URL: z.preprocess(emptyToUndefined, z.string().min(1).optional())
 })
 
 /** 应用运行期配置：只承载解析后的值，不建立任何连接。 */
@@ -222,6 +227,12 @@ export interface Config {
    * null 表示未配置、启用注册表中的全部插件。
    */
   imPlugins: string[] | null
+  /** 后端插件访问 RAG 的基地址（默认 https://ai.xzrobot.com/rag） */
+  ragBaseUrl: string
+  /** 后端插件访问零号员工 Agent 的基地址（默认 https://ai.xzrobot.com/agent） */
+  agentBaseUrl: string
+  /** 服务端调用 SSO /token 的地址（缺省 SSO_ISSUER + /token） */
+  ssoTokenUrl: string
 }
 
 /** LiveKit 接入配置：客户端地址、服务端 API 地址与 API 密钥对 */
@@ -432,6 +443,11 @@ export function loadConfig(env: NodeJS.ProcessEnv): Config {
     botWebhookAllowedHosts: parseHostAllowlist(values.BOT_WEBHOOK_ALLOWED_HOSTS),
     livekit,
     callsProvider: values.CALLS_PROVIDER,
-    imPlugins: parsePluginIds(values.IM_PLUGINS)
+    imPlugins: parsePluginIds(values.IM_PLUGINS),
+    ragBaseUrl: trimTrailingSlash(values.IM_RAG_BASE_URL ?? 'https://ai.xzrobot.com/rag'),
+    agentBaseUrl: trimTrailingSlash(values.IM_AGENT_BASE_URL ?? 'https://ai.xzrobot.com/agent'),
+    ssoTokenUrl:
+      values.IM_SSO_TOKEN_URL ??
+      `${trimTrailingSlash(values.SSO_ISSUER)}/token`
   }
 }

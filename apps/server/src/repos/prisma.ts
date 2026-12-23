@@ -87,6 +87,7 @@ import type {
   Repos,
   SearchOptions,
   SessionRepo,
+  SsoCredentialRepo,
   UpsertUserInput,
   UserRepo,
   UserRow,
@@ -2531,6 +2532,25 @@ export function createPrismaRepos(prisma: PrismaClient): Repos {
     }
   }
 
+  const ssoCredentials: SsoCredentialRepo = {
+    async save(userId: string, refreshCipher: string): Promise<void> {
+      await prisma.ssoCredential.upsert({
+        where: { userId },
+        create: { userId, refreshCipher },
+        update: { refreshCipher }
+      })
+    },
+
+    async find(userId: string): Promise<{ userId: string; refreshCipher: string } | null> {
+      const row = await prisma.ssoCredential.findUnique({ where: { userId } })
+      return row === null ? null : { userId: row.userId, refreshCipher: row.refreshCipher }
+    },
+
+    async remove(userId: string): Promise<void> {
+      await prisma.ssoCredential.deleteMany({ where: { userId } })
+    }
+  }
+
   const audit: AuditRepo = {
     async append(input: AuditAppendInput): Promise<AuditLogRow> {
       const row = await prisma.auditLog.create({
@@ -2596,6 +2616,7 @@ export function createPrismaRepos(prisma: PrismaClient): Repos {
     calls,
     calendar,
     drive,
+    ssoCredentials,
     audit
   }
 }

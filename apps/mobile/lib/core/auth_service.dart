@@ -1,4 +1,4 @@
-import 'dart:async';
+﻿import 'dart:async';
 import 'dart:convert';
 import 'dart:math';
 
@@ -11,7 +11,6 @@ import 'package:url_launcher/url_launcher.dart';
 import 'api_client.dart';
 import 'config.dart';
 import 'models.dart';
-import 'rag_auth.dart';
 import 'session_store.dart';
 import 'web_browser.dart';
 
@@ -66,28 +65,12 @@ class AuthService {
   final ApiClient api;
   final SessionStore store;
   final AuthCallbackBridge bridge;
-  final RagAuth? ragAuth;
 
   AuthService({
     required this.api,
     required this.store,
     AuthCallbackBridge? bridge,
-    this.ragAuth,
   }) : bridge = bridge ?? AuthCallbackBridge();
-
-  /// 登录换到 id_token 后顺带换取访问 RAG 笔记的 gateway token；失败不阻断 IM 登录。
-  Future<void> _acceptRagLogin(SsoCodeExchangeResult tokens) async {
-    final auth = ragAuth;
-    if (auth == null) return;
-    try {
-      await auth.acceptLogin(
-        idToken: tokens.idToken,
-        refreshToken: tokens.refreshToken,
-      );
-    } catch (_) {
-      // 笔记凭证可稍后通过 refresh_token 续期；当前先保证 IM 正常进入
-    }
-  }
 
   /// 已存会话恢复：token 有效返回 Me，401 自动清理；网络异常向上抛。
   Future<Me?> restoreSession() async {
@@ -168,8 +151,10 @@ class AuthService {
       verifier: verifier,
       redirectUri: redirectUri,
     );
-    await api.exchangeDesktopIdToken(tokens.idToken);
-    await _acceptRagLogin(tokens);
+    await api.exchangeDesktopIdToken(
+      tokens.idToken,
+      refreshToken: tokens.refreshToken,
+    );
     if (!kIsWeb) {
       final sessionToken = api.cookieToken;
       if (sessionToken != null && sessionToken.isNotEmpty) {
@@ -279,8 +264,10 @@ class AuthService {
       redirectUri: redirectUri,
     );
 
-    await api.exchangeDesktopIdToken(tokens.idToken);
-    await _acceptRagLogin(tokens);
+    await api.exchangeDesktopIdToken(
+      tokens.idToken,
+      refreshToken: tokens.refreshToken,
+    );
     final sessionToken = api.cookieToken;
     if (sessionToken == null || sessionToken.isEmpty) {
       throw const ApiException(401, '登录凭证无效或已过期，请重试');

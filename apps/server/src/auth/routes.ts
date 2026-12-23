@@ -15,6 +15,7 @@ import {
   resolveSessionAuth,
   safeEqualString
 } from './session.ts'
+import type { SsoTokenService } from './ssoTokens.ts'
 
 /**
  * 登录链路依赖的 OIDC 能力。
@@ -38,7 +39,7 @@ export interface OidcPort {
     redirectUri: string
     code: string
     verifier: string
-  }): Promise<{ idToken: string; accessToken: string }>
+  }): Promise<{ idToken: string; accessToken: string; refreshToken?: string }>
   verifyIdToken(p: {
     idToken: string
     issuer: string
@@ -65,6 +66,8 @@ export interface AuthRouteDeps {
   rateLimit?: RateLimit
   /** 审计（登录/登出）；未注入时不记 */
   audit?: AuditLogger
+  /** 用户 SSO 刷新令牌托管（供后端插件代换 RAG/Agent 下游令牌）；未注入时不保存 */
+  ssoTokens?: SsoTokenService
 }
 
 /** 从 query 里取字符串参数；数组或缺失一律当空串处理，避免把非字符串塞进下游 */
@@ -225,6 +228,15 @@ export function registerAuthRoutes(app: FastifyInstance, deps: AuthRouteDeps): v
       isAdmin
     })
 
+    // 托管 refresh_token：仅后端插件代换下游令牌使用，失败不阻断 IM 登录
+    if (exchanged.refreshToken !== undefined && deps.ssoTokens !== undefined) {
+      try {
+        await deps.ssoTokens.saveRefreshToken(user.id, exchanged.refreshToken)
+      } catch (error) {
+        request.log.warn({ err: error }, '保存 SSO 刷新令牌失败（浏览器登录）')
+      }
+    }
+
     const token = await repos.sessions.create(user.id, config.sessionTtlMs)
     const cookie = createSessionCookie(token, {
       secure: config.cookieSecure,
@@ -259,14 +271,21 @@ export function registerAuthRoutes(app: FastifyInstance, deps: AuthRouteDeps): v
    */
   app.post('/api/auth/desktop-exchange', async (request, reply) => {
     const body: unknown = request.body
-    const idToken =
+    const rawIdToken =
       typeof body === 'object' && body !== null && typeof (body as Record<string, unknown>).idToken === 'string'
         ? ((body as Record<string, unknown>).idToken as string).trim()
         : ''
+    const rawRefreshToken =
+      typeof body === 'object' &&
+      body !== null &&
+      typeof (body as Record<string, unknown>).refreshToken === 'string'
+        ? ((body as Record<string, unknown>).refreshToken as string).trim()
+        : ''
 
-    if (idToken === '' || idToken.length > 8192) {
+    if (rawIdToken === '' || rawIdToken.length > 8192 || rawRefreshToken.length > 4096) {
       return reply.code(401).send({ error: '登录凭证无效或已过期' })
     }
+    const idToken = rawIdToken
 
     const verify = oidc.verifyDesktopIdToken
     if (verify === undefined) {
@@ -305,6 +324,14 @@ export function registerAuthRoutes(app: FastifyInstance, deps: AuthRouteDeps): v
       status: 'active',
       isAdmin
     })
+
+    if (rawRefreshToken !== '' && deps.ssoTokens !== undefined) {
+      try {
+        await deps.ssoTokens.saveRefreshToken(user.id, rawRefreshToken)
+      } catch (error) {
+        request.log.warn({ err: error }, '保存 SSO 刷新令牌失败（桌面端登录）')
+      }
+    }
 
     const token = await repos.sessions.create(user.id, config.sessionTtlMs)
     const cookie = createSessionCookie(token, {

@@ -1,4 +1,4 @@
-import { test } from 'node:test'
+﻿import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { Readable } from 'node:stream'
@@ -429,7 +429,7 @@ test('后端插件注册表：/api/plugins 暴露内置插件，IM_PLUGINS 可�
   assert.equal(list.statusCode, 200)
   assert.deepEqual(
     list.json().plugins.map((plugin: { id: string }) => plugin.id).sort(),
-    ['calendar', 'drive']
+    ['agent', 'calendar', 'drive', 'notes']
   )
 
   const appOnlyCalendar = buildApp({

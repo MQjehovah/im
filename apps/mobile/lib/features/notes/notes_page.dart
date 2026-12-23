@@ -1,4 +1,4 @@
-import 'dart:async';
+﻿import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -6,7 +6,7 @@ import 'package:url_launcher/url_launcher.dart';
 import '../../app.dart';
 import '../../core/config.dart';
 import '../../core/models.dart';
-import '../../core/rag_client.dart';
+import '../../core/note_models.dart';
 import '../../state/app_state.dart';
 import '../../theme/app_theme.dart';
 import '../../widgets/app_empty.dart';
@@ -62,9 +62,9 @@ class _NotesPageState extends State<NotesPage> {
     });
     try {
       final results = await Future.wait([
-        app.rag.listNotebooks(),
-        app.rag.listNotes(pageSize: 100),
-        app.rag.listRecentNotes(limit: 8),
+        app.api.listNotebooks(),
+        app.api.listNotes(pageSize: 100),
+        app.api.listRecentNotes(limit: 8),
       ]);
       if (!mounted) return;
       setState(() {
@@ -102,7 +102,7 @@ class _NotesPageState extends State<NotesPage> {
       _searchError = null;
     });
     try {
-      final hits = await app.rag.searchNotes(query, topK: 20);
+      final hits = await app.api.searchNotes(query, topK: 20);
       if (!mounted) return;
       setState(() {
         _searchHits = hits;
