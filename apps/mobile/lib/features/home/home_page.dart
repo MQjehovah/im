@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../app.dart';
 import '../../theme/app_theme.dart';
+import '../calls/calls_page.dart';
 import '../contacts/contacts_page.dart';
 import '../me/me_page.dart';
 import '../messages/messages_page.dart';
@@ -16,23 +17,16 @@ class HomePage extends StatefulWidget {
 
 class _HomePageState extends State<HomePage> {
   int _index = 0;
-  final GlobalKey<MessagesPageState> _messagesKey =
-      GlobalKey<MessagesPageState>();
-
-  void _openMessagesTab(int tab) {
-    setState(() => _index = 0);
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      _messagesKey.currentState?.showTab(tab);
-    });
-  }
 
   void _openTab(int index) {
-    if (index == 0) {
-      _openMessagesTab(0);
-      return;
-    }
     if (index < 0 || index > 3) return;
     setState(() => _index = index);
+  }
+
+  void _openCalls() {
+    Navigator.of(context).push<void>(
+      MaterialPageRoute<void>(builder: (_) => const CallsPage()),
+    );
   }
 
   @override
@@ -45,10 +39,10 @@ class _HomePageState extends State<HomePage> {
       body: IndexedStack(
         index: _index,
         children: [
-          MessagesPage(key: _messagesKey),
+          const MessagesPage(),
           WorkbenchPage(
             onOpenTab: _openTab,
-            onOpenCalls: () => _openMessagesTab(1),
+            onOpenCalls: _openCalls,
           ),
           const ContactsPage(),
           const MePage(),
@@ -56,9 +50,7 @@ class _HomePageState extends State<HomePage> {
       ),
       bottomNavigationBar: Container(
         decoration: const BoxDecoration(
-          border: Border(
-            top: BorderSide(color: AppColors.borderWeak, width: 0.6),
-          ),
+          border: Border(top: BorderSide(color: AppColors.borderWeak, width: 0.6)),
         ),
         child: NavigationBar(
           selectedIndex: _index,

@@ -182,7 +182,7 @@ class _CallsPageState extends State<CallsPage> {
     if (widget.embedded) return content;
     return Scaffold(
       appBar: AppBar(
-        title: const Text('通话'),
+        title: const Text('通话记录'),
         actions: [
           IconButton(
             tooltip: '刷新',

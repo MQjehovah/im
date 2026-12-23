@@ -150,6 +150,7 @@ class CallHistoryAction extends WorkbenchActionPlugin {
   Color get color => const Color(0xFF059669);
   @override
   int get order => 30;
+  // 通话与消息合并：点击打开独立通话记录页（保留在消息聚合体系内）
 
   @override
   Future<void> onTap(BuildContext context, WorkbenchContext ctx) async {
