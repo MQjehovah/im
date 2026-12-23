@@ -453,6 +453,20 @@ model DriveItem {
   @@index([ownerId, deletedAt])
 }
 
+/// AI 每日工作台缓存：按用户 + 本地日期（Asia/Shanghai）唯一，存聚合后的结构化简报 JSON。
+model DailyBrief {
+  id          String   @id @default(uuid())
+  userId      String
+  /// YYYY-MM-DD（Asia/Shanghai）
+  briefDate   String
+  payload     Json
+  generatedAt DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@unique([userId, briefDate])
+  @@index([briefDate])
+}
+
 /// 通话/会议记录（音视频走 LiveKit，这里只存业务状态与记录）。
 ///
 /// - kind='direct'：1 对 1 通话，绑定一个单聊会话，calleeId 是被叫；

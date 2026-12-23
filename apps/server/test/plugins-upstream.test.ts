@@ -108,6 +108,13 @@ function createUpstreamFake() {
       if (parsed.pathname === '/agent/api/chat' && method === 'POST') {
         return jsonResponse({ session_id: 'web:2', status: 'processing' })
       }
+      if (parsed.pathname === '/agent/api/chat/stream' && method === 'POST') {
+        return new Response(
+          `data: ${JSON.stringify({ type: 'token', content: '你好，' })}\n\n` +
+            `data: ${JSON.stringify({ type: 'done', content: '你好，我是零号员工', session_id: 'web:3' })}\n\n`,
+          { status: 200, headers: { 'content-type': 'text/event-stream' } }
+        )
+      }
       return jsonResponse({ ok: true })
     }
 
@@ -163,7 +170,7 @@ test('笔记与零号员工插件：服务端代换下游令牌并封装上游�
   const pluginList = await app.inject({ method: 'GET', url: '/api/plugins' })
   assert.deepEqual(
     pluginList.json().plugins.map((plugin: { id: string }) => plugin.id).sort(),
-    ['agent', 'calendar', 'drive', 'notes']
+    ['agent', 'calendar', 'daily', 'drive', 'notes']
   )
 
   const notesAuth = await app.inject({
@@ -232,6 +239,19 @@ test('笔记与零号员工插件：服务端代换下游令牌并封装上游�
   })
   assert.equal(chat.statusCode, 200)
   assert.equal(chat.json().session_id, 'web:2')
+
+  const asked = await app.inject({
+    method: 'POST',
+    url: '/api/agent/ask',
+    headers: { cookie: `im_sid=${h.sids.a}` },
+    payload: { message: '今天先做什么', session_id: 'web:3' }
+  })
+  assert.equal(asked.statusCode, 200)
+  assert.equal(asked.json().content, '你好，我是零号员工')
+  assert.equal(asked.json().session_id, 'web:3')
+  const streamCall = calls.find((c) => c.url.endsWith('/agent/api/chat/stream'))
+  assert.ok(streamCall)
+  assert.equal(JSON.parse(streamCall!.body).session_id, 'web:3')
 
   // refresh_token 轮换后已加密落库（r-1 -> r-2 -> r-3）
   const stored = await h.repos.ssoCredentials.find(h.users.a.id)

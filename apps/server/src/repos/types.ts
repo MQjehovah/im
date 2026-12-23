@@ -1265,6 +1265,28 @@ export interface SsoCredentialRepo {
   remove(userId: string): Promise<void>
 }
 
+/** AI 每日工作台缓存行 */
+export interface DailyBriefRow {
+  id: string
+  userId: string
+  briefDate: string
+  payload: unknown
+  generatedAt: Date
+  updatedAt: Date
+}
+
+export interface DailyBriefSaveInput {
+  userId: string
+  briefDate: string
+  payload: unknown
+}
+
+export interface DailyBriefRepo {
+  findByUserDate(userId: string, briefDate: string): Promise<DailyBriefRow | null>
+  /** 按 (userId, briefDate) upsert，刷新 generatedAt */
+  save(input: DailyBriefSaveInput): Promise<DailyBriefRow>
+}
+
 /** 一套仓储；真实实现走 Prisma，测试用内存 fake，二者同契约 */
 export interface Repos {
   users: UserRepo
@@ -1298,5 +1320,7 @@ export interface Repos {
   drive: DriveRepo
   /** 用户 SSO 刷新令牌托管 */
   ssoCredentials: SsoCredentialRepo
+  /** AI 每日工作台简报缓存 */
+  dailyBriefs: DailyBriefRepo
   audit: AuditRepo
 }

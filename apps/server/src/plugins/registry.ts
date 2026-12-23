@@ -3,11 +3,12 @@ import { calendarPlugin } from './calendar/plugin.ts'
 import { drivePlugin } from './drive/plugin.ts'
 import { notesPlugin } from './notes/plugin.ts'
 import { agentPlugin } from './agent/plugin.ts'
+import { dailyPlugin } from './daily/plugin.ts'
 import type { ImPlugin, ImPluginContext } from './types.ts'
 
 /** 内置插件清单：新增后端功能插件只需实现 ImPlugin 并加入此注册表。 */
 export function createDefaultPluginRegistry(): ImPlugin[] {
-  return [calendarPlugin, drivePlugin, notesPlugin, agentPlugin]
+  return [calendarPlugin, drivePlugin, notesPlugin, agentPlugin, dailyPlugin]
 }
 
 /**

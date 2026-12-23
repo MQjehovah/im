@@ -50,6 +50,9 @@ import type {
   ConversationStatus,
   ConversationType,
   ConversationWithUnread,
+  DailyBriefRepo,
+  DailyBriefRow,
+  DailyBriefSaveInput,
   DraftRepo,
   DraftRow,
   DriveItemCreateInput,
@@ -2551,6 +2554,49 @@ export function createPrismaRepos(prisma: PrismaClient): Repos {
     }
   }
 
+  const dailyBriefs: DailyBriefRepo = {
+    async findByUserDate(userId: string, briefDate: string): Promise<DailyBriefRow | null> {
+      const row = await prisma.dailyBrief.findUnique({
+        where: { userId_briefDate: { userId, briefDate } }
+      })
+      return row === null
+        ? null
+        : {
+            id: row.id,
+            userId: row.userId,
+            briefDate: row.briefDate,
+            payload: row.payload,
+            generatedAt: row.generatedAt,
+            updatedAt: row.updatedAt
+          }
+    },
+
+    async save(input: DailyBriefSaveInput): Promise<DailyBriefRow> {
+      const payload = input.payload as Prisma.InputJsonValue
+      const row = await prisma.dailyBrief.upsert({
+        where: { userId_briefDate: { userId: input.userId, briefDate: input.briefDate } },
+        create: {
+          userId: input.userId,
+          briefDate: input.briefDate,
+          payload,
+          generatedAt: new Date()
+        },
+        update: {
+          payload,
+          generatedAt: new Date()
+        }
+      })
+      return {
+        id: row.id,
+        userId: row.userId,
+        briefDate: row.briefDate,
+        payload: row.payload,
+        generatedAt: row.generatedAt,
+        updatedAt: row.updatedAt
+      }
+    }
+  }
+
   const audit: AuditRepo = {
     async append(input: AuditAppendInput): Promise<AuditLogRow> {
       const row = await prisma.auditLog.create({
@@ -2617,6 +2663,7 @@ export function createPrismaRepos(prisma: PrismaClient): Repos {
     calendar,
     drive,
     ssoCredentials,
+    dailyBriefs,
     audit
   }
 }

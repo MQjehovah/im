@@ -44,6 +44,9 @@ import type {
   ConversationStatus,
   ConversationType,
   ConversationWithUnread,
+  DailyBriefRepo,
+  DailyBriefRow,
+  DailyBriefSaveInput,
   DraftRepo,
   DraftRow,
   DriveItemCreateInput,
@@ -197,6 +200,8 @@ export function createFakeRepos(): Repos {
   const driveRows = new Map<string, DriveItemRow>()
   // SSO 刷新令牌托管：userId -> 密文
   const ssoCredentialRows = new Map<string, string>()
+  // AI 每日工作台缓存：`${userId}:${briefDate}` -> 行
+  const dailyBriefRows = new Map<string, DailyBriefRow>()
   // 通话/会议：id -> 行
   const callRows = new Map<string, CallRow>()
   // 参与者：`${callId}:${userId}` -> 行
@@ -2206,6 +2211,29 @@ export function createFakeRepos(): Repos {
     }
   }
 
+  const dailyBriefs: DailyBriefRepo = {
+    async findByUserDate(userId: string, briefDate: string): Promise<DailyBriefRow | null> {
+      const row = dailyBriefRows.get(`${userId}:${briefDate}`)
+      return row === undefined ? null : { ...row }
+    },
+
+    async save(input: DailyBriefSaveInput): Promise<DailyBriefRow> {
+      const key = `${input.userId}:${input.briefDate}`
+      const existing = dailyBriefRows.get(key)
+      const now = new Date()
+      const row: DailyBriefRow = {
+        id: existing?.id ?? randomUUID(),
+        userId: input.userId,
+        briefDate: input.briefDate,
+        payload: input.payload,
+        generatedAt: now,
+        updatedAt: now
+      }
+      dailyBriefRows.set(key, row)
+      return { ...row }
+    }
+  }
+
   return {
     users,
     sessions,
@@ -2227,6 +2255,7 @@ export function createFakeRepos(): Repos {
     calendar,
     drive,
     ssoCredentials,
+    dailyBriefs,
     audit
   }
 }

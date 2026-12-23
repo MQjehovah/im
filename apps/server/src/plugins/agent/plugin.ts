@@ -4,6 +4,7 @@ import { UpstreamAuthError } from '../../auth/ssoTokens.ts'
 import { ChatError } from '../../chat/errors.ts'
 import type { ImPlugin, ImPluginContext } from '../types.ts'
 import { UPSTREAM_AUDIENCE } from '../types.ts'
+import { streamAgentChat } from './stream.ts'
 
 interface AgentRequestOptions {
   userId: string
@@ -214,6 +215,32 @@ export function registerAgentPluginRoutes(
         path: '/api/chat',
         body
       })
+    })
+  )
+
+  // 同步提问：服务端消费上游 SSE，聚合完成后一次性返回回答，供工作台 AI 助手使用。
+  app.post('/api/agent/ask', { preHandler: auth }, (request, reply) =>
+    handle(request, reply, async (userId) => {
+      if (!isRecord(request.body)) {
+        throw new ChatError('请求体格式不正确', 400)
+      }
+      const rawMessage = request.body.message
+      const message = typeof rawMessage === 'string' ? rawMessage.trim() : ''
+      if (message === '') {
+        throw new ChatError('消息内容不能为空', 400)
+      }
+      const sessionId =
+        typeof request.body.session_id === 'string' && request.body.session_id.trim() !== ''
+          ? request.body.session_id.trim()
+          : undefined
+      const result = await streamAgentChat(ctx, userId, {
+        message,
+        ...(sessionId === undefined ? {} : { sessionId })
+      })
+      return {
+        session_id: result.sessionId,
+        content: result.content
+      }
     })
   )
 }

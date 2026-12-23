@@ -429,7 +429,7 @@ test('后端插件注册表：/api/plugins 暴露内置插件，IM_PLUGINS 可�
   assert.equal(list.statusCode, 200)
   assert.deepEqual(
     list.json().plugins.map((plugin: { id: string }) => plugin.id).sort(),
-    ['agent', 'calendar', 'drive', 'notes']
+    ['agent', 'calendar', 'daily', 'drive', 'notes']
   )
 
   const appOnlyCalendar = buildApp({
