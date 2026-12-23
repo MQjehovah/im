@@ -187,6 +187,24 @@ test('每日工作台：聚合真实待办与日程、AI 分析、30 分钟缓�
   assert.equal(cached.json().headline, 'AI 今天聚焦部署确认')
   assert.equal(streamCalls().length, 1)
 
+  // 勾选完成一项待办后事实指纹变化：下次打开自动重新分析，不再返回旧待办
+  const completedId = body.todos[0].id as string
+  await h.repos.todos.setDone({
+    id: completedId,
+    done: true,
+    doneBy: h.userA.id,
+    doneAt: new Date()
+  })
+  const afterDone = await app.inject({
+    method: 'GET',
+    url: '/api/daily/today',
+    headers: { cookie: `im_sid=${h.sidA}` }
+  })
+  assert.equal(afterDone.statusCode, 200)
+  assert.equal(afterDone.json().stats.todosPending, 1)
+  assert.equal(afterDone.json().stats.todosDoneToday, 1)
+  assert.equal(streamCalls().length, 2)
+
   // 强制刷新必须重新生成
   const refreshed = await app.inject({
     method: 'POST',
@@ -194,7 +212,7 @@ test('每日工作台：聚合真实待办与日程、AI 分析、30 分钟缓�
     headers: { cookie: `im_sid=${h.sidA}` }
   })
   assert.equal(refreshed.statusCode, 200)
-  assert.equal(streamCalls().length, 2)
+  assert.equal(streamCalls().length, 3)
 })
 
 test('每日工作台：AI 不可用或回答不是 JSON 时自动降级为规则版', async (t) => {

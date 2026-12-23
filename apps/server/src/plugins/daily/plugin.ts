@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify'
 import { requireSession } from '../../auth/session.ts'
 import { ChatError } from '../../chat/errors.ts'
@@ -6,10 +6,9 @@ import type { ImPlugin, ImPluginContext } from '../types.ts'
 import { deleteAgentSession, streamAgentChat } from '../agent/stream.ts'
 import { applyAiInsight, buildAgentPrompt, buildRuleBrief, parseAiInsight } from './analyze.ts'
 import { collectDailyFacts } from './context.ts'
-import { shanghaiDayKey } from './time.ts'
-import type { DailyBriefPayload } from './types.ts'
+import type { DailyBriefPayload, DailyFacts } from './types.ts'
 
-/** 同一用户当天简报缓存有效期：30 分钟内重复打开直接命中，避免反复调用模型 */
+/** 同一用户当天简报缓存有效期：事实未变化时 30 分钟内直接命中，避免反复调用模型 */
 const CACHE_TTL_MS = 30 * 60 * 1000
 const AI_TIMEOUT_MS = 90_000
 
@@ -29,21 +28,62 @@ function sendDailyError(
   return reply.code(500).send({ error: '服务器内部错误，请稍后重试' })
 }
 
-function cachedPayload(raw: unknown): DailyBriefPayload | null {
+function isBriefPayload(raw: unknown): raw is DailyBriefPayload {
+  if (!isRecord(raw)) return false
+  if (typeof raw.date !== 'string' || typeof raw.headline !== 'string') return false
+  return (
+    Array.isArray(raw.todos) &&
+    Array.isArray(raw.importantEvents) &&
+    Array.isArray(raw.meetings) &&
+    Array.isArray(raw.focus) &&
+    isRecord(raw.summary) &&
+    isRecord(raw.stats)
+  )
+}
+
+interface CachedEntry {
+  payload: DailyBriefPayload
+  revision: string | null
+}
+
+function unpackCached(raw: unknown): CachedEntry | null {
   if (!isRecord(raw)) return null
-  if (typeof raw.date !== 'string' || typeof raw.headline !== 'string') return null
-  if (!Array.isArray(raw.todos) || !Array.isArray(raw.importantEvents) || !Array.isArray(raw.meetings)) {
-    return null
+  // 新格式：{ version, revision, payload }；兼容历史直接存 payload 的缓存
+  if (isRecord(raw.payload) && isBriefPayload(raw.payload)) {
+    return {
+      payload: raw.payload,
+      revision: typeof raw.revision === 'string' ? raw.revision : null
+    }
   }
-  return raw as unknown as DailyBriefPayload
+  if (isBriefPayload(raw)) return { payload: raw, revision: null }
+  return null
+}
+
+/**
+ * 事实指纹：只要待办完成状态、未读 @/公告、会议日程等任何来源发生变化，指纹就变化，
+ * 下次 GET 会自动重新分析，避免勾选待办后重新打开页面又出现旧数据。
+ */
+function factsRevision(facts: DailyFacts): string {
+  const input = {
+    date: facts.date,
+    todos: facts.todos
+      .map((item) => `${item.id}:${item.role}:${item.conversationId}`)
+      .sort(),
+    doneToday: facts.doneToday.map((item) => item.id).sort(),
+    events: facts.events.map((item) => item.id).sort(),
+    meetings: facts.meetings
+      .map((item) => `${item.id}:${item.title}:${item.startAt.toISOString()}`)
+      .sort(),
+    unreadConversations: facts.unreadConversations
+  }
+  return createHash('sha256').update(JSON.stringify(input)).digest('hex')
 }
 
 async function generateBrief(
   ctx: ImPluginContext,
   userId: string,
-  now: Date
+  facts: DailyFacts
 ): Promise<DailyBriefPayload> {
-  const facts = await collectDailyFacts(ctx.repos, userId, now)
   const generatedAt = new Date()
   let payload = buildRuleBrief(facts, generatedAt)
 
@@ -81,7 +121,7 @@ async function generateBrief(
     await ctx.repos.dailyBriefs.save({
       userId,
       briefDate: facts.date,
-      payload
+      payload: { version: 1, revision: factsRevision(facts), payload }
     })
   } catch (error) {
     ctx.log({ userId, date: facts.date, error: String(error) }, '每日简报缓存写入失败')
@@ -91,19 +131,18 @@ async function generateBrief(
 
 /**
  * 每日工作台插件：
- * - GET  /api/daily/today    命中 30 分钟内缓存，否则聚合 + AI 分析并缓存
+ * - GET  /api/daily/today    轻量聚合事实并比对指纹；30 分钟内且事实未变化时直接返回缓存
  * - POST /api/daily/refresh  强制重新生成
  */
 export function registerDailyRoutes(app: FastifyInstance, ctx: ImPluginContext): void {
   const auth = requireSession(ctx.repos)
   const inflight = new Map<string, Promise<DailyBriefPayload>>()
 
-  const generate = async (userId: string, now: Date): Promise<DailyBriefPayload> => {
-    const date = shanghaiDayKey(now)
-    const key = `${userId}:${date}`
+  const generate = async (userId: string, facts: DailyFacts): Promise<DailyBriefPayload> => {
+    const key = `${userId}:${facts.date}`
     const running = inflight.get(key)
     if (running !== undefined) return running
-    const task = generateBrief(ctx, userId, now).finally(() => {
+    const task = generateBrief(ctx, userId, facts).finally(() => {
       if (inflight.get(key) === task) inflight.delete(key)
     })
     inflight.set(key, task)
@@ -115,16 +154,16 @@ export function registerDailyRoutes(app: FastifyInstance, ctx: ImPluginContext):
     if (user === undefined) return reply.code(401).send({ error: '未登录' })
     try {
       const now = new Date()
-      const date = shanghaiDayKey(now)
-      const cached = await ctx.repos.dailyBriefs.findByUserDate(user.id, date)
-      if (
-        cached !== null &&
-        now.getTime() - cached.generatedAt.getTime() < CACHE_TTL_MS
-      ) {
-        const payload = cachedPayload(cached.payload)
-        if (payload !== null) return reply.send(payload)
+      const facts = await collectDailyFacts(ctx.repos, user.id, now)
+      const revision = factsRevision(facts)
+      const cached = await ctx.repos.dailyBriefs.findByUserDate(user.id, facts.date)
+      if (cached !== null && now.getTime() - cached.generatedAt.getTime() < CACHE_TTL_MS) {
+        const entry = unpackCached(cached.payload)
+        if (entry !== null && entry.revision === revision) {
+          return reply.send(entry.payload)
+        }
       }
-      const payload = await generate(user.id, now)
+      const payload = await generate(user.id, facts)
       return reply.send(payload)
     } catch (error) {
       return sendDailyError(request, reply, error)
@@ -135,7 +174,8 @@ export function registerDailyRoutes(app: FastifyInstance, ctx: ImPluginContext):
     const user = request.imUser
     if (user === undefined) return reply.code(401).send({ error: '未登录' })
     try {
-      const payload = await generate(user.id, new Date())
+      const facts = await collectDailyFacts(ctx.repos, user.id, new Date())
+      const payload = await generate(user.id, facts)
       return reply.send(payload)
     } catch (error) {
       return sendDailyError(request, reply, error)

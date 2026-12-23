@@ -1,4 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:im_mobile/core/daily_models.dart';
 import 'package:im_mobile/core/models.dart';
 import 'package:im_mobile/core/note_models.dart';
 
@@ -119,5 +120,83 @@ void main() {
     expect(session.title, '最近对话');
     expect(session.messages, 4);
     expect(session.lastAccessed, isNotNull);
+  });
+
+  test('DailyBrief parses daily brief payload and removing a todo updates stats', () {
+    final brief = DailyBrief.fromJson({
+      'date': '2026-12-23',
+      'timezone': 'Asia/Shanghai',
+      'generatedAt': '2026-12-23T02:00:00.000Z',
+      'aiStatus': 'ai',
+      'headline': '今天聚焦部署确认',
+      'focus': [
+        {'type': 'todo', 'id': 't1', 'title': '确认部署清单', 'reason': '最优先'},
+        {'type': 'meeting', 'id': 'schedule:e1', 'title': '周会', 'reason': '提前准备'},
+      ],
+      'todos': [
+        {
+          'id': 't1',
+          'text': '确认部署清单',
+          'conversationId': 'c1',
+          'conversationName': '项目群',
+          'role': 'assignee',
+          'priority': 'high',
+          'reason': '今天到期',
+        },
+      ],
+      'importantEvents': [
+        {
+          'id': 'mention:m1',
+          'type': 'mention',
+          'title': '李四 @ 你',
+          'detail': '请确认时间',
+          'conversationId': 'c1',
+          'createdAt': '2026-12-23T01:00:00.000Z',
+          'reason': '及时回复',
+        },
+      ],
+      'meetings': [
+        {
+          'id': 'schedule:e1',
+          'source': 'schedule',
+          'title': '云平台周会',
+          'startAt': '2026-12-23T03:00:00.000Z',
+          'endAt': '2026-12-23T04:00:00.000Z',
+          'location': '3F',
+          'status': 'upcoming',
+          'tip': '11:00 开始',
+        },
+      ],
+      'summary': {
+        'text': '今天完成了部署确认。',
+        'suggestions': ['准备周会', '', 12],
+      },
+      'stats': {
+        'todosPending': 1,
+        'todosDoneToday': 0,
+        'meetingsToday': 1,
+        'importantEvents': 1,
+      },
+    });
+
+    expect(brief.isAi, isTrue);
+    expect(brief.todos.single.isHigh, isTrue);
+    expect(brief.importantEvents.single.typeLabel, '@ 我的消息');
+    expect(brief.meetings.single.isCall, isFalse);
+    expect(brief.meetings.single.clockLabel, contains('–'));
+    expect(brief.suggestions, ['准备周会']);
+    expect(brief.stats.todosPending, 1);
+
+    final next = brief.withoutTodo('t1');
+    expect(next.todos, isEmpty);
+    expect(next.focus.map((e) => e.id).toList(), ['schedule:e1']);
+    expect(next.stats.todosPending, 0);
+    expect(next.stats.todosDoneToday, 1);
+
+    final empty = DailyBrief.fromJson(const {});
+    expect(empty.isAi, isFalse);
+    expect(empty.todos, isEmpty);
+    expect(empty.meetings, isEmpty);
+    expect(empty.summaryText, '');
   });
 }

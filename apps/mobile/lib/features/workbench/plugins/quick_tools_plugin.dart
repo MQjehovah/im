@@ -22,7 +22,7 @@ class QuickToolsPlugin extends WorkbenchPlugin {
         const Padding(
           padding: EdgeInsets.only(left: 4, bottom: 8),
           child: Text(
-            '常用工具',
+            '工具与服务',
             style: TextStyle(
               fontSize: 13,
               fontWeight: FontWeight.w600,

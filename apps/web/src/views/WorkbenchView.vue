@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { ElButton, ElMessage } from 'element-plus'
-import { api, ApiError } from '../api.ts'
+import { ApiError } from '../api.ts'
 import AppIcon from '../components/AppIcon.vue'
 import GroupDialog from '../components/GroupDialog.vue'
 import MeetingDialog from '../components/MeetingDialog.vue'
@@ -10,36 +10,20 @@ import NotesPage, { type OpenNoteRequest } from '../components/workbench/NotesPa
 import SchedulePage from '../components/workbench/SchedulePage.vue'
 import DrivePage from '../components/workbench/DrivePage.vue'
 import EventEditorDialog from '../components/workbench/EventEditorDialog.vue'
-import { formatFileSize } from '../lib/compressImage.ts'
+import AiAssistantCard from '../components/workbench/AiAssistantCard.vue'
 import { formatMessageTime } from '../lib/messageTime.ts'
-import type { UserSummary } from '../lib/filter.ts'
 import {
-  addDays,
-  agentStatusSubtitle,
-  formatEventBrief,
-  startOfLocalDay,
-  type AgentSession,
-  type AgentStatus,
-  type CalendarEvent,
-  type DriveListing,
-  type RagNoteSummary,
-  type RagNotebook
-} from '../lib/workbench.ts'
-import {
-  agentApi,
-  calendarApi,
-  driveApi,
-  notesApi,
-  systemApi,
-  type EnabledPlugin
-} from '../lib/workbenchApi.ts'
+  formatDailyMeetingTime,
+  type DailyBrief,
+  type DailyImportantEvent,
+  type DailyMeeting,
+  type DailyTodo
+} from '../lib/daily.ts'
+import type { CalendarEvent, RagNotebook } from '../lib/workbench.ts'
+import { dailyApi } from '../lib/dailyApi.ts'
 import { useCallHistoryStore } from '../stores/callHistory.ts'
 import { useChatStore, type Conversation } from '../stores/chat.ts'
 import { useSessionStore } from '../stores/session.ts'
-
-export interface WorkbenchOpenChatPayload {
-  conversationId: string
-}
 
 type QuickIcon =
   | 'note'
@@ -95,190 +79,141 @@ function messageOf(err: unknown, fallback: string): string {
   return err instanceof ApiError ? err.message : fallback
 }
 
-/* ----------------------------- 工作台首页数据 ----------------------------- */
+/* ----------------------------- AI 助手 + 每日内容 ----------------------------- */
 
-const loadingPlugins = ref(false)
-const enabledPlugins = ref<EnabledPlugin[]>([])
+const brief = ref<DailyBrief | null>(null)
+const dailyLoading = ref(false)
+const dailyError = ref('')
+let dailySeq = 0
 
-const agentLoading = ref(false)
-const agentStatus = ref<AgentStatus | null>(null)
-const agentSessions = ref<AgentSession[]>([])
-const agentUnavailable = ref(false)
-
-const notesLoading = ref(false)
-const notesError = ref('')
-const recentNotes = ref<RagNoteSummary[]>([])
-
-const scheduleLoading = ref(false)
-const scheduleError = ref('')
-const upcomingEvents = ref<CalendarEvent[]>([])
-
-const driveLoading = ref(false)
-const driveError = ref('')
-const driveListing = ref<DriveListing | null>(null)
-
-const botsLoading = ref(false)
-const botsError = ref('')
-const bots = ref<UserSummary[]>([])
-
-const refreshing = computed(
-  () =>
-    loadingPlugins.value ||
-    agentLoading.value ||
-    notesLoading.value ||
-    scheduleLoading.value ||
-    driveLoading.value ||
-    botsLoading.value
-)
-
-async function loadPlugins(): Promise<void> {
-  loadingPlugins.value = true
+async function loadDaily(force: boolean): Promise<void> {
+  if (dailyLoading.value) return
+  const seq = ++dailySeq
+  dailyLoading.value = true
+  dailyError.value = ''
   try {
-    enabledPlugins.value = await systemApi.listPlugins()
-  } catch {
-    enabledPlugins.value = []
+    const next = force ? await dailyApi.refresh() : await dailyApi.getToday()
+    if (seq !== dailySeq) return
+    brief.value = next
+  } catch (err) {
+    if (seq !== dailySeq) return
+    dailyError.value = messageOf(err, '今日工作内容加载失败，请稍后重试')
   } finally {
-    loadingPlugins.value = false
+    if (seq === dailySeq) dailyLoading.value = false
   }
 }
 
-async function loadAgent(): Promise<void> {
-  agentLoading.value = true
+function refreshDaily(): void {
+  if (dailyLoading.value) return
+  void loadDaily(true)
+}
+
+const showInitialLoading = computed(() => dailyLoading.value && brief.value === null)
+
+function eventTime(iso: string): string {
+  return formatMessageTime(iso)
+}
+
+function eventIconName(type: DailyImportantEvent['type']): 'chat' | 'group' | 'phone' {
+  if (type === 'mention') return 'chat'
+  if (type === 'announcement') return 'group'
+  return 'phone'
+}
+
+function eventTypeLabel(type: DailyImportantEvent['type']): string {
+  if (type === 'mention') return '@ 我的消息'
+  if (type === 'announcement') return '群公告'
+  return '未接来电'
+}
+
+function meetingStatusLabel(status: DailyMeeting['status']): string {
+  if (status === 'ongoing') return '进行中'
+  if (status === 'ended') return '已结束'
+  return '即将开始'
+}
+
+const completingTodoId = ref<string | null>(null)
+
+async function completeTodo(todo: DailyTodo): Promise<void> {
+  if (completingTodoId.value !== null) return
+  completingTodoId.value = todo.id
   try {
-    const status = await agentApi.getStatus()
-    let sessions: AgentSession[] = []
-    try {
-      sessions = await agentApi.listSessions(2)
-    } catch {
-      sessions = []
+    await chat.setGroupTodoDone(todo.conversationId, todo.id, true)
+    if (brief.value !== null) {
+      const current = brief.value
+      brief.value = {
+        ...current,
+        todos: current.todos.filter((item) => item.id !== todo.id),
+        focus: current.focus.filter((item) => !(item.type === 'todo' && item.id === todo.id)),
+        stats: {
+          ...current.stats,
+          todosPending: Math.max(0, current.stats.todosPending - 1),
+          todosDoneToday: current.stats.todosDoneToday + 1
+        }
+      }
     }
-    agentStatus.value = status
-    agentSessions.value = sessions
-    agentUnavailable.value = false
-  } catch {
-    agentStatus.value = null
-    agentSessions.value = []
-    agentUnavailable.value = true
-  } finally {
-    agentLoading.value = false
-  }
-}
-
-async function loadNotes(): Promise<void> {
-  notesLoading.value = true
-  notesError.value = ''
-  try {
-    let list = await notesApi.listRecentNotes(3)
-    if (list.length === 0) list = await notesApi.listNotes({ pageSize: 3 })
-    recentNotes.value = list.slice(0, 3)
+    ElMessage.success('已完成待办')
   } catch (err) {
-    notesError.value = messageOf(err, '请稍后重试')
-    recentNotes.value = []
+    ElMessage.error(messageOf(err, '更新待办失败，请稍后重试'))
   } finally {
-    notesLoading.value = false
+    completingTodoId.value = null
   }
 }
 
-async function loadSchedule(): Promise<void> {
-  scheduleLoading.value = true
-  scheduleError.value = ''
-  try {
-    const now = new Date()
-    const from = startOfLocalDay(now)
-    const to = addDays(from, 30)
-    const list = await calendarApi.listEvents(from, to)
-    const upcoming = list
-      .filter((event) => new Date(event.endAt).getTime() >= now.getTime())
-      .sort((a, b) => {
-        const byStart = new Date(a.startAt).getTime() - new Date(b.startAt).getTime()
-        if (byStart !== 0) return byStart
-        if (a.allDay !== b.allDay) return a.allDay ? -1 : 1
-        return 0
-      })
-      .slice(0, 3)
-    upcomingEvents.value = upcoming
-  } catch (err) {
-    scheduleError.value = messageOf(err, '请稍后重试')
-    upcomingEvents.value = []
-  } finally {
-    scheduleLoading.value = false
+function openTodoSource(todo: DailyTodo): void {
+  if (todo.conversationId === '') return
+  emit('openChat', todo.conversationId)
+}
+
+function openImportantEvent(event: DailyImportantEvent): void {
+  if (event.type === 'missed_call') {
+    emit('openCalls')
+    return
+  }
+  if (event.conversationId !== null) {
+    emit('openChat', event.conversationId)
+    return
+  }
+  if (event.callId !== null) emit('openCalls')
+}
+
+function meetingToCalendarEvent(meeting: DailyMeeting): CalendarEvent | null {
+  if (meeting.source !== 'schedule') return null
+  const start = new Date(meeting.startAt)
+  if (Number.isNaN(start.getTime())) return null
+  const end = meeting.endAt === null ? new Date(start.getTime() + 60 * 60 * 1000) : new Date(meeting.endAt)
+  return {
+    id: meeting.id.replace(/^schedule:/, ''),
+    title: meeting.title,
+    description: meeting.description,
+    location: meeting.location,
+    startAt: meeting.startAt,
+    endAt: Number.isNaN(end.getTime()) ? start.toISOString() : end.toISOString(),
+    allDay: meeting.allDay,
+    remindMinutes: null,
+    createdAt: null,
+    updatedAt: null
   }
 }
 
-async function loadDrive(): Promise<void> {
-  driveLoading.value = true
-  driveError.value = ''
-  try {
-    driveListing.value = await driveApi.listItems()
-  } catch (err) {
-    driveError.value = messageOf(err, '请稍后重试')
-    driveListing.value = null
-  } finally {
-    driveLoading.value = false
+function openMeeting(meeting: DailyMeeting): void {
+  if (meeting.source === 'call') {
+    emit('openCalls')
+    return
   }
-}
-
-async function loadBots(): Promise<void> {
-  botsLoading.value = true
-  botsError.value = ''
-  try {
-    const result = await api.get<{ users: UserSummary[] }>('/api/users?limit=500')
-    bots.value = (result.users ?? []).filter((user) => user.type === 'bot')
-  } catch (err) {
-    botsError.value = messageOf(err, '请稍后重试')
-    bots.value = []
-  } finally {
-    botsLoading.value = false
+  const event = meetingToCalendarEvent(meeting)
+  if (event === null) {
+    openSchedulePage()
+    return
   }
+  scheduleEditing.value = event
+  scheduleEditorStart.value = null
+  scheduleEditorOpen.value = true
 }
 
-function loadAll(): void {
-  void Promise.allSettled([
-    loadPlugins(),
-    loadAgent(),
-    loadNotes(),
-    loadSchedule(),
-    loadDrive(),
-    loadBots()
-  ])
-}
-
-/* -------------------------------- 概览 ---------------------------------- */
-
-const greeting = computed(() => {
-  const hour = new Date().getHours()
-  if (hour < 6) return '夜深了'
-  if (hour < 12) return '早上好'
-  if (hour < 14) return '中午好'
-  if (hour < 18) return '下午好'
-  return '晚上好'
-})
-
-const displayName = computed(() => (session.user?.name ?? '').trim() || '同事')
-const displayDept = computed(() => (session.user?.dept ?? '').trim() || '零号员工')
-const avatarText = computed(() => displayName.value.charAt(0) || '?')
-
-const agentSubtitle = computed(() =>
-  agentStatusSubtitle(agentStatus.value, agentUnavailable.value)
-)
-
-function sessionTime(sessionItem: AgentSession): string {
-  return sessionItem.lastAccessed === null ? '' : formatMessageTime(sessionItem.lastAccessed)
-}
-
-function openPlatform(path: string): void {
-  window.open(path, '_blank', 'noopener,noreferrer')
-}
-
-/* ------------------------------ 常用工具 --------------------------------- */
+/* -------------------------------- 常用工具 --------------------------------- */
 
 const meetingDialogOpen = ref(false)
-
-function pickAllDayStart(): Date {
-  const next = new Date()
-  next.setHours(next.getHours() + 1, 0, 0, 0)
-  return next
-}
 
 const quickTools = computed<QuickTool[]>(() => [
   {
@@ -413,12 +348,15 @@ const platformLinks: readonly PlatformLink[] = [
   }
 ]
 
+function openPlatform(path: string): void {
+  window.open(path, '_blank', 'noopener,noreferrer')
+}
+
 /* ----------------------------- 工作台子页面 ----------------------------- */
 
 const subpage = ref<Subpage>(null)
 const noteEditorId = ref<string | null>(null)
 const noteEditorNotebooks = ref<RagNotebook[]>([])
-const noteEditorParent = ref<'home' | 'notes'>('notes')
 const noteEditorInitialNotebookId = ref<string | null>(null)
 
 watch(subpage, (value) => {
@@ -445,57 +383,24 @@ function openNoteFromNotes(request: OpenNoteRequest): void {
   noteEditorId.value = request.noteId
   noteEditorInitialNotebookId.value = request.initialNotebookId
   noteEditorNotebooks.value = request.notebooks
-  noteEditorParent.value = 'notes'
-  subpage.value = 'note-editor'
-}
-
-async function loadNotebooksForEditor(): Promise<RagNotebook[]> {
-  try {
-    return await notesApi.listNotebooks()
-  } catch {
-    return []
-  }
-}
-
-async function openExistingNoteFromHome(id: string): Promise<void> {
-  const books = await loadNotebooksForEditor()
-  noteEditorId.value = id
-  noteEditorInitialNotebookId.value = null
-  noteEditorNotebooks.value = books
-  noteEditorParent.value = 'home'
-  subpage.value = 'note-editor'
-}
-
-async function openCreateNoteFromHome(): Promise<void> {
-  const books = await loadNotebooksForEditor()
-  noteEditorId.value = null
-  noteEditorInitialNotebookId.value = null
-  noteEditorNotebooks.value = books
-  noteEditorParent.value = 'home'
   subpage.value = 'note-editor'
 }
 
 function closeNoteEditor(): void {
-  if (noteEditorParent.value === 'home') {
-    subpage.value = null
-  } else {
-    subpage.value = 'notes'
-  }
+  subpage.value = 'notes'
 }
 
 function onNoteSaved(): void {
-  closeNoteEditor()
-  void loadAll()
+  subpage.value = 'notes'
 }
 
 function onScheduleBack(): void {
   subpage.value = null
-  void loadSchedule()
+  void loadDaily(false)
 }
 
 function onDriveBack(): void {
   subpage.value = null
-  void loadDrive()
 }
 
 /* -------------------------------- 日程编辑 ------------------------------- */
@@ -504,15 +409,15 @@ const scheduleEditorOpen = ref(false)
 const scheduleEditing = ref<CalendarEvent | null>(null)
 const scheduleEditorStart = ref<Date | null>(null)
 
-function openScheduleCreate(): void {
-  scheduleEditing.value = null
-  scheduleEditorStart.value = pickAllDayStart()
-  scheduleEditorOpen.value = true
+function nextHourStart(): Date {
+  const next = new Date()
+  next.setHours(next.getHours() + 1, 0, 0, 0)
+  return next
 }
 
-function openScheduleEdit(event: CalendarEvent): void {
-  scheduleEditing.value = event
-  scheduleEditorStart.value = null
+function openScheduleCreate(): void {
+  scheduleEditing.value = null
+  scheduleEditorStart.value = nextHourStart()
   scheduleEditorOpen.value = true
 }
 
@@ -524,36 +429,7 @@ function closeScheduleEditor(): void {
 
 function onScheduleSaved(): void {
   closeScheduleEditor()
-  void loadSchedule()
-}
-
-/* ------------------------------ 智能助手 -------------------------------- */
-
-const openingBotId = ref<string | null>(null)
-
-function botInitial(bot: UserSummary): string {
-  return (bot.name.trim().charAt(0) || '?').toUpperCase()
-}
-
-function botSubtitle(bot: UserSummary): string {
-  const dept = bot.dept.trim()
-  return dept === '' ? 'AI 助手' : `${dept} · AI 助手`
-}
-
-async function openBot(bot: UserSummary): Promise<void> {
-  if (openingBotId.value !== null) return
-  openingBotId.value = bot.id
-  try {
-    const result = await api.post<{ conversation: { id: string } }>(
-      '/api/conversations/direct',
-      { userId: bot.id }
-    )
-    emit('openChat', result.conversation.id)
-  } catch (err) {
-    ElMessage.error(messageOf(err, '打开对话失败，请稍后重试'))
-  } finally {
-    openingBotId.value = null
-  }
+  refreshDaily()
 }
 
 /* ------------------------------ 群功能入口 ------------------------------- */
@@ -615,7 +491,7 @@ function groupSubtitle(conversation: Conversation): string {
 /* -------------------------------- 生命周期 ------------------------------- */
 
 onMounted(() => {
-  loadAll()
+  void loadDaily(false)
 })
 </script>
 
@@ -640,112 +516,234 @@ onMounted(() => {
     <header class="workbench__head">
       <div class="workbench__head-inner">
         <h1 class="workbench__title">工作台</h1>
-        <ElButton text title="刷新工作台" :disabled="refreshing" @click="loadAll">
+        <ElButton text title="刷新工作台" :disabled="dailyLoading" @click="refreshDaily">
           <AppIcon name="refresh" :size="17" />
-          <span class="workbench__refresh-text">刷新</span>
+          <span class="workbench__refresh-text">{{ dailyLoading ? '分析中…' : '刷新' }}</span>
         </ElButton>
       </div>
     </header>
 
     <div class="workbench__body im-scroll">
       <div class="workbench__inner">
-        <!-- 概览 -->
-        <section class="wb-overview" aria-label="工作台概览">
-          <div class="wb-overview__head">
-            <span class="wb-overview__avatar" aria-hidden="true">{{ avatarText }}</span>
-            <div class="wb-overview__text">
-              <h2 class="wb-overview__greeting im-truncate">
-                {{ greeting }}，{{ displayName }}
-                <span v-if="session.user?.isAdmin === true" class="wb-overview__admin">管理员</span>
-              </h2>
-              <p class="wb-overview__sub im-truncate">{{ displayDept }} · 今天也要高效协作</p>
-            </div>
+        <!-- 置顶：AI 助手 -->
+        <AiAssistantCard
+          :brief="brief"
+          :loading="dailyLoading"
+          :error="dailyError"
+          :user-name="session.user?.name ?? ''"
+          :user-dept="session.user?.dept ?? ''"
+          @refresh="refreshDaily"
+        />
+
+        <!-- 今日待办 -->
+        <section class="daily-section" aria-label="今日待办">
+          <div class="daily-section__head">
+            <h2 class="daily-section__title">
+              <span class="daily-section__icon daily-section__icon--todo" aria-hidden="true">
+                <AppIcon name="check" :size="14" />
+              </span>
+              今日待办
+              <span v-if="brief !== null" class="daily-section__count im-num">{{ brief.todos.length }}</span>
+            </h2>
+            <button type="button" class="wb-link" @click="pickGroupFeature('todos')">群待办</button>
           </div>
-          <div class="wb-overview__stats">
-            <button type="button" class="wb-stat" @click="emit('openTab', 'chat')">
-              <strong class="wb-stat__value im-num" style="color: var(--im-accent)">
-                {{ chat.totalUnread }}
-              </strong>
-              <span class="wb-stat__label">未读消息</span>
-            </button>
-            <button type="button" class="wb-stat" @click="emit('openCalls')">
-              <strong
-                class="wb-stat__value im-num"
-                :style="{ color: callHistory.unseenMissedCount > 0 ? 'var(--im-danger)' : 'var(--im-text-tertiary)' }"
+          <div class="wb-card">
+            <div v-if="showInitialLoading" class="wb-card-state">
+              <span class="wb-mini-spinner" aria-hidden="true" />
+              <span>正在整理今日待办…</span>
+            </div>
+            <div v-else-if="dailyError !== '' && brief === null" class="wb-card-state">
+              <AppIcon name="warning" :size="17" />
+              <span class="wb-card-state__text im-truncate">今日内容加载失败</span>
+              <button type="button" class="wb-link" @click="refreshDaily">重试</button>
+            </div>
+            <div v-else-if="brief !== null && brief.todos.length === 0" class="wb-card-state">
+              <AppIcon name="check" :size="17" />
+              <span class="wb-card-state__text">今天没有待处理的待办，保持专注</span>
+            </div>
+            <template v-else-if="brief !== null">
+              <div v-for="todo in brief.todos" :key="todo.id" class="todo-row">
+                <button
+                  type="button"
+                  class="todo-check"
+                  :disabled="completingTodoId !== null"
+                  :aria-label="`完成待办：${todo.text}`"
+                  :title="`完成待办：${todo.text}`"
+                  @click="completeTodo(todo)"
+                >
+                  <span v-if="completingTodoId === todo.id" class="todo-check__spinner" aria-hidden="true" />
+                </button>
+                <button type="button" class="todo-main" @click="openTodoSource(todo)">
+                  <span class="todo-title-row">
+                    <span class="todo-text">{{ todo.text }}</span>
+                    <span v-if="todo.priority === 'high'" class="todo-tag todo-tag--high">优先</span>
+                    <span class="todo-tag">{{ todo.role === 'assignee' ? '指派给我' : '我创建' }}</span>
+                  </span>
+                  <span class="todo-sub im-truncate">
+                    <template v-if="todo.reason !== ''">{{ todo.reason }} · </template>
+                    {{ todo.conversationName }}
+                  </span>
+                </button>
+                <AppIcon name="chevron-right" :size="16" class="daily-row__arrow" />
+              </div>
+            </template>
+          </div>
+        </section>
+
+        <!-- 重要事件 -->
+        <section class="daily-section" aria-label="重要事件">
+          <div class="daily-section__head">
+            <h2 class="daily-section__title">
+              <span class="daily-section__icon daily-section__icon--event" aria-hidden="true">
+                <AppIcon name="sparkles" :size="14" />
+              </span>
+              重要事件
+              <span v-if="brief !== null" class="daily-section__count im-num">
+                {{ brief.importantEvents.length }}
+              </span>
+            </h2>
+          </div>
+          <div class="wb-card">
+            <div v-if="showInitialLoading" class="wb-card-state">
+              <span class="wb-mini-spinner" aria-hidden="true" />
+              <span>正在筛选重要事件…</span>
+            </div>
+            <div v-else-if="brief !== null && brief.importantEvents.length === 0" class="wb-card-state">
+              <AppIcon name="inbox" :size="17" />
+              <span class="wb-card-state__text">暂无需要特别关注的事件</span>
+            </div>
+            <template v-else-if="brief !== null">
+              <button
+                v-for="event in brief.importantEvents"
+                :key="event.id"
+                type="button"
+                class="daily-row"
+                @click="openImportantEvent(event)"
               >
-                {{ callHistory.unseenMissedCount }}
-              </strong>
-              <span class="wb-stat__label">未接来电</span>
-            </button>
-            <div class="wb-stat">
-              <strong class="wb-stat__value im-num" style="color: #7c3aed">
-                {{ loadingPlugins ? '…' : enabledPlugins.length }}
-              </strong>
-              <span class="wb-stat__label">已启用插件</span>
-            </div>
+                <span class="daily-row__icon" :class="`is-${event.type}`" aria-hidden="true">
+                  <AppIcon :name="eventIconName(event.type)" :size="17" />
+                </span>
+                <span class="daily-row__main">
+                  <span class="daily-row__title im-truncate">{{ event.title }}</span>
+                  <span v-if="event.detail !== ''" class="daily-row__sub im-truncate">{{ event.detail }}</span>
+                  <span class="daily-row__meta">
+                    <span class="daily-row__type">{{ eventTypeLabel(event.type) }}</span>
+                    <span v-if="event.reason !== ''" class="daily-row__reason im-truncate">{{ event.reason }}</span>
+                    <span class="daily-row__time im-num">{{ eventTime(event.createdAt) }}</span>
+                  </span>
+                </span>
+                <AppIcon name="chevron-right" :size="16" class="daily-row__arrow" />
+              </button>
+            </template>
           </div>
         </section>
 
-        <!-- Agent（零号员工） -->
-        <section class="wb-agent" aria-label="Agent 零号员工">
-          <div class="wb-agent__top">
-            <span class="wb-agent__logo" aria-hidden="true">
-              <AppIcon name="sparkles" :size="24" />
-            </span>
-            <div class="wb-agent__text">
-              <h2 class="wb-agent__title">Agent</h2>
-              <p class="wb-agent__sub">
-                <span
-                  class="wb-agent__dot"
-                  :class="{
-                    'is-ok': agentStatus !== null && !agentLoading,
-                    'is-loading': agentLoading,
-                    'is-error': agentStatus === null && !agentLoading
-                  }"
-                  aria-hidden="true"
-                />
-                <span class="im-truncate">{{ agentSubtitle }}</span>
+        <!-- 会议与日程 -->
+        <section class="daily-section" aria-label="会议与日程">
+          <div class="daily-section__head">
+            <h2 class="daily-section__title">
+              <span class="daily-section__icon daily-section__icon--meeting" aria-hidden="true">
+                <AppIcon name="calendar" :size="14" />
+              </span>
+              会议与日程
+              <span v-if="brief !== null" class="daily-section__count im-num">{{ brief.meetings.length }}</span>
+            </h2>
+            <div class="daily-section__actions">
+              <button type="button" class="wb-icon-action" title="新建日程" aria-label="新建日程" @click="openScheduleCreate">
+                <AppIcon name="plus" :size="16" />
+              </button>
+              <button type="button" class="wb-link" @click="openSchedulePage">全部日程</button>
+            </div>
+          </div>
+          <div class="wb-card">
+            <div v-if="showInitialLoading" class="wb-card-state">
+              <span class="wb-mini-spinner" aria-hidden="true" />
+              <span>正在整理会议与日程…</span>
+            </div>
+            <div v-else-if="brief !== null && brief.meetings.length === 0" class="wb-card-state">
+              <AppIcon name="calendar" :size="17" />
+              <span class="wb-card-state__text">今天没有会议或日程</span>
+              <button type="button" class="wb-link" @click="openScheduleCreate">新建日程</button>
+            </div>
+            <template v-else-if="brief !== null">
+              <button
+                v-for="meeting in brief.meetings"
+                :key="meeting.id"
+                type="button"
+                class="meeting-row"
+                :class="`is-${meeting.status}`"
+                @click="openMeeting(meeting)"
+              >
+                <span class="meeting-row__time">
+                  <strong class="im-num">{{ formatDailyMeetingTime(meeting) }}</strong>
+                  <span class="meeting-row__status" :class="`is-${meeting.status}`">
+                    {{ meetingStatusLabel(meeting.status) }}
+                  </span>
+                </span>
+                <span class="meeting-row__bar" aria-hidden="true" />
+                <span class="daily-row__main">
+                  <span class="daily-row__title im-truncate">
+                    {{ meeting.title }}
+                    <span class="meeting-row__source">{{ meeting.source === 'schedule' ? '日程' : '会议' }}</span>
+                  </span>
+                  <span v-if="meeting.location !== '' || meeting.tip !== ''" class="daily-row__sub im-truncate">
+                    {{ [meeting.location, meeting.tip].filter((part) => part !== '').join(' · ') }}
+                  </span>
+                  <span v-if="meeting.description !== ''" class="daily-row__sub im-truncate">
+                    {{ meeting.description }}
+                  </span>
+                </span>
+                <AppIcon name="chevron-right" :size="16" class="daily-row__arrow" />
+              </button>
+            </template>
+          </div>
+        </section>
+
+        <!-- 今日总结 -->
+        <section class="daily-section" aria-label="今日总结">
+          <div class="daily-section__head">
+            <h2 class="daily-section__title">
+              <span class="daily-section__icon daily-section__icon--summary" aria-hidden="true">
+                <AppIcon name="note" :size="14" />
+              </span>
+              今日总结
+            </h2>
+          </div>
+          <div class="summary-card">
+            <div v-if="showInitialLoading" class="wb-card-state">
+              <span class="wb-mini-spinner" aria-hidden="true" />
+              <span>AI 正在生成今日总结…</span>
+            </div>
+            <div v-else-if="brief === null" class="wb-card-state">
+              <AppIcon name="note" :size="17" />
+              <span class="wb-card-state__text">今日总结将在内容加载后生成</span>
+            </div>
+            <template v-else>
+              <p class="summary-card__text">
+                {{ brief.summary.text || '今天暂无待办、会议和重要事件，可以整理一下近期笔记或规划明天的工作。' }}
               </p>
-            </div>
-            <button type="button" class="wb-agent__enter" @click="openPlatform('/agent/')">
-              进入
-            </button>
-          </div>
-
-          <div class="wb-agent__links">
-            <button type="button" class="wb-agent__link" @click="openPlatform('/agent/')">
-              <AppIcon name="chat" :size="14" />
-              <span>智能对话</span>
-            </button>
-            <button type="button" class="wb-agent__link" @click="openPlatform('/rag/')">
-              <AppIcon name="note" :size="14" />
-              <span>知识库</span>
-            </button>
-            <button type="button" class="wb-agent__link" @click="openPlatform('/market/')">
-              <AppIcon name="store" :size="14" />
-              <span>能力市场</span>
-            </button>
-          </div>
-
-          <div v-if="agentSessions.length > 0" class="wb-agent__sessions">
-            <p class="wb-agent__sessions-label">最近对话</p>
-            <button
-              v-for="item in agentSessions"
-              :key="item.id"
-              type="button"
-              class="wb-agent__session"
-              @click="openPlatform('/agent/')"
-            >
-              <AppIcon name="chat" :size="13" />
-              <span class="wb-agent__session-title im-truncate">{{ item.title }}</span>
-              <span class="wb-agent__session-time im-num">{{ sessionTime(item) }}</span>
-            </button>
+              <div v-if="brief.summary.suggestions.length > 0" class="summary-card__suggestions">
+                <p class="summary-card__label">建议</p>
+                <ul class="summary-card__list">
+                  <li v-for="(suggestion, index) in brief.summary.suggestions" :key="index">
+                    <span class="summary-card__dot" aria-hidden="true" />
+                    <span>{{ suggestion }}</span>
+                  </li>
+                </ul>
+              </div>
+              <p class="summary-card__foot">
+                <template v-if="brief.stats.todosDoneToday > 0">
+                  已完成 {{ brief.stats.todosDoneToday }} 项待办 ·
+                </template>
+                基于今日工作内容由 AI 生成，可点击顶部「重新分析」更新
+              </p>
+            </template>
           </div>
         </section>
 
-        <!-- 常用工具 -->
-        <section class="wb-section" aria-label="常用工具">
-          <h2 class="wb-section__title">常用工具</h2>
+        <!-- 工具与服务 -->
+        <section class="daily-section" aria-label="工具与服务">
+          <h2 class="wb-section__title">工具与服务</h2>
           <div class="wb-tools">
             <button
               v-for="tool in quickTools"
@@ -773,224 +771,8 @@ onMounted(() => {
           </div>
         </section>
 
-        <!-- 笔记 -->
-        <section class="wb-section" aria-label="笔记">
-          <div class="wb-section__head">
-            <h2 class="wb-section__title">笔记</h2>
-            <div class="wb-section__actions">
-              <button
-                type="button"
-                class="wb-icon-action"
-                title="新建笔记"
-                aria-label="新建笔记"
-                @click="openCreateNoteFromHome"
-              >
-                <AppIcon name="plus" :size="17" />
-              </button>
-              <button type="button" class="wb-link" @click="openNotesPage">全部</button>
-            </div>
-          </div>
-          <div class="wb-card">
-            <div v-if="notesLoading && recentNotes.length === 0" class="wb-card-state">
-              <span class="wb-mini-spinner" aria-hidden="true" />
-              <span>正在加载笔记…</span>
-            </div>
-            <div v-else-if="notesError !== ''" class="wb-card-state">
-              <AppIcon name="warning" :size="17" />
-              <span class="wb-card-state__text im-truncate">笔记加载失败：{{ notesError }}</span>
-              <button type="button" class="wb-link" @click="loadNotes">重试</button>
-            </div>
-            <div v-else-if="recentNotes.length === 0" class="wb-card-state">
-              <AppIcon name="note" :size="18" />
-              <span class="wb-card-state__text">还没有笔记，记录第一条想法吧</span>
-              <button type="button" class="wb-link" @click="openCreateNoteFromHome">新建</button>
-            </div>
-            <template v-else>
-              <button
-                v-for="note in recentNotes"
-                :key="note.id"
-                type="button"
-                class="wb-row"
-                @click="openExistingNoteFromHome(note.id)"
-              >
-                <span class="wb-row__icon wb-row__icon--note" aria-hidden="true">
-                  {{ note.icon === '' ? '📄' : note.icon }}
-                </span>
-                <span class="wb-row__main">
-                  <span class="wb-row__title im-truncate">{{ note.title }}</span>
-                </span>
-                <AppIcon name="chevron-right" :size="16" class="wb-row__arrow" />
-              </button>
-            </template>
-          </div>
-        </section>
-
-        <!-- 日程 -->
-        <section class="wb-section" aria-label="日程">
-          <div class="wb-section__head">
-            <h2 class="wb-section__title">日程</h2>
-            <div class="wb-section__actions">
-              <button
-                type="button"
-                class="wb-icon-action"
-                title="新建日程"
-                aria-label="新建日程"
-                @click="openScheduleCreate"
-              >
-                <AppIcon name="plus" :size="17" />
-              </button>
-              <button type="button" class="wb-link" @click="openSchedulePage">全部</button>
-            </div>
-          </div>
-          <div class="wb-card">
-            <div v-if="scheduleLoading && upcomingEvents.length === 0" class="wb-card-state">
-              <span class="wb-mini-spinner" aria-hidden="true" />
-              <span>正在加载日程…</span>
-            </div>
-            <div v-else-if="scheduleError !== ''" class="wb-card-state">
-              <AppIcon name="warning" :size="17" />
-              <span class="wb-card-state__text im-truncate">日程加载失败：{{ scheduleError }}</span>
-              <button type="button" class="wb-link" @click="loadSchedule">重试</button>
-            </div>
-            <div v-else-if="upcomingEvents.length === 0" class="wb-card-state">
-              <AppIcon name="calendar" :size="18" />
-              <span class="wb-card-state__text">接下来 30 天没有日程</span>
-              <button type="button" class="wb-link" @click="openScheduleCreate">新建</button>
-            </div>
-            <template v-else>
-              <button
-                v-for="event in upcomingEvents"
-                :key="event.id"
-                type="button"
-                class="wb-row"
-                @click="openScheduleEdit(event)"
-              >
-                <span class="wb-row__icon wb-row__icon--schedule" aria-hidden="true">
-                  <AppIcon name="calendar" :size="17" />
-                </span>
-                <span class="wb-row__main">
-                  <span class="wb-row__title im-truncate">{{ event.title }}</span>
-                  <span class="wb-row__sub im-truncate">
-                    {{ formatEventBrief(event) }}
-                    <template v-if="event.location.trim() !== ''"> · {{ event.location }}</template>
-                  </span>
-                </span>
-                <AppIcon name="chevron-right" :size="16" class="wb-row__arrow" />
-              </button>
-            </template>
-          </div>
-        </section>
-
-        <!-- 云盘 -->
-        <section class="wb-section" aria-label="云盘">
-          <div class="wb-section__head">
-            <h2 class="wb-section__title">云盘</h2>
-            <div class="wb-section__actions">
-              <button type="button" class="wb-link" @click="openDrivePage">打开云盘</button>
-            </div>
-          </div>
-          <div class="wb-card">
-            <div v-if="driveLoading && driveListing === null" class="wb-card-state">
-              <span class="wb-mini-spinner" aria-hidden="true" />
-              <span>正在加载云盘…</span>
-            </div>
-            <div v-else-if="driveError !== ''" class="wb-card-state">
-              <AppIcon name="warning" :size="17" />
-              <span class="wb-card-state__text im-truncate">云盘加载失败：{{ driveError }}</span>
-              <button type="button" class="wb-link" @click="loadDrive">重试</button>
-            </div>
-            <template v-else-if="driveListing !== null">
-              <button type="button" class="wb-row" @click="openDrivePage">
-                <span class="wb-row__icon wb-row__icon--drive" aria-hidden="true">
-                  <AppIcon name="cloud" :size="18" />
-                </span>
-                <span class="wb-row__main">
-                  <span class="wb-row__title">个人云盘</span>
-                  <span class="wb-row__sub im-truncate">
-                    已用 {{ formatFileSize(driveListing.usedBytes) }} · {{ driveListing.totalItems }} 个项目
-                    <template v-if="driveListing.trashCount > 0">
-                      · 回收站 {{ driveListing.trashCount }}
-                    </template>
-                  </span>
-                </span>
-                <AppIcon name="chevron-right" :size="16" class="wb-row__arrow" />
-              </button>
-              <template v-if="driveListing.items.length > 0">
-                <button
-                  v-for="item in driveListing.items.slice(0, 3)"
-                  :key="item.id"
-                  type="button"
-                  class="wb-row wb-row--compact"
-                  @click="openDrivePage"
-                >
-                  <span
-                    class="wb-row__item-icon"
-                    :class="item.kind === 'folder' ? 'is-folder' : 'is-file'"
-                    aria-hidden="true"
-                  >
-                    <AppIcon :name="item.kind === 'folder' ? 'folder' : 'file'" :size="18" />
-                  </span>
-                  <span class="wb-row__main">
-                    <span class="wb-row__title im-truncate">{{ item.name }}</span>
-                  </span>
-                  <span class="wb-row__meta im-num">
-                    {{ item.kind === 'folder' ? '文件夹' : formatFileSize(item.size) }}
-                  </span>
-                </button>
-              </template>
-              <div v-else class="wb-card-state">
-                <AppIcon name="folder" :size="18" />
-                <span class="wb-card-state__text">云盘还是空的，去上传第一个文件吧</span>
-                <button type="button" class="wb-link" @click="openDrivePage">去上传</button>
-              </div>
-            </template>
-          </div>
-        </section>
-
-        <!-- 智能助手 -->
-        <section class="wb-section" aria-label="智能助手">
-          <div class="wb-section__head">
-            <h2 class="wb-section__title">智能助手</h2>
-          </div>
-          <div class="wb-card">
-            <div v-if="botsLoading && bots.length === 0" class="wb-card-state">
-              <span class="wb-mini-spinner" aria-hidden="true" />
-              <span>正在加载智能助手…</span>
-            </div>
-            <div v-else-if="botsError !== ''" class="wb-card-state">
-              <AppIcon name="warning" :size="17" />
-              <span class="wb-card-state__text im-truncate">智能助手加载失败：{{ botsError }}</span>
-              <button type="button" class="wb-link" @click="loadBots">重试</button>
-            </div>
-            <div v-else-if="bots.length === 0" class="wb-card-state">
-              <AppIcon name="sparkles" :size="18" />
-              <span class="wb-card-state__text">暂无可用 AI 机器人，管理员可在管理后台创建并绑定到 IM</span>
-            </div>
-            <template v-else>
-              <button
-                v-for="bot in bots"
-                :key="bot.id"
-                type="button"
-                class="wb-row"
-                :disabled="openingBotId !== null"
-                @click="openBot(bot)"
-              >
-                <span class="wb-row__avatar" aria-hidden="true">{{ botInitial(bot) }}</span>
-                <span class="wb-row__main">
-                  <span class="wb-row__title im-truncate">
-                    {{ bot.name }}
-                    <span class="wb-row__ai-tag">AI</span>
-                  </span>
-                  <span class="wb-row__sub im-truncate">{{ botSubtitle(bot) }}</span>
-                </span>
-                <AppIcon name="chevron-right" :size="16" class="wb-row__arrow" />
-              </button>
-            </template>
-          </div>
-        </section>
-
         <!-- 平台入口 -->
-        <section class="wb-section" aria-label="零号员工平台">
+        <section class="daily-section" aria-label="零号员工平台">
           <h2 class="wb-section__title">零号员工平台</h2>
           <div class="wb-card">
             <button
@@ -1136,7 +918,7 @@ onMounted(() => {
   max-width: 960px;
   margin: 0 auto;
   flex-direction: column;
-  gap: 18px;
+  gap: 16px;
 }
 
 .workbench__footnote {
@@ -1146,295 +928,74 @@ onMounted(() => {
   text-align: center;
 }
 
-/* --- 概览 --- */
-.wb-overview {
-  padding: 16px;
-  border: 1px solid var(--im-border);
-  border-radius: var(--im-radius-lg);
-  background: var(--im-bg-surface);
-  box-shadow: var(--im-shadow-xs);
-}
-
-.wb-overview__head {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-}
-
-.wb-overview__avatar {
-  display: grid;
-  width: 46px;
-  height: 46px;
-  flex: none;
-  place-items: center;
-  border: 1px solid var(--im-accent-border);
-  border-radius: var(--im-radius-md);
-  background: var(--im-accent-soft);
-  color: var(--im-accent);
-  font-size: var(--im-font-18);
-  font-weight: var(--im-weight-semibold);
-  user-select: none;
-}
-
-.wb-overview__text {
-  min-width: 0;
-  flex: 1;
-}
-
-.wb-overview__greeting {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  color: var(--im-text);
-  font-size: 17px;
-  font-weight: var(--im-weight-bold);
-  line-height: 24px;
-}
-
-.wb-overview__admin {
-  flex: none;
-  padding: 1px 7px;
-  border-radius: 7px;
-  background: var(--im-warning-soft);
-  color: var(--im-warning);
-  font-size: 10px;
-  font-weight: var(--im-weight-semibold);
-}
-
-.wb-overview__sub {
-  margin-top: 2px;
-  color: var(--im-text-tertiary);
-  font-size: var(--im-font-12);
-}
-
-.wb-overview__stats {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 8px;
-  margin-top: 14px;
-}
-
-.wb-stat {
-  display: flex;
-  min-width: 0;
-  align-items: center;
-  gap: 6px;
-  padding: 9px 10px;
-  border: 0;
-  border-radius: var(--im-radius-md);
-  background: var(--im-bg-subtle);
-  text-align: left;
-  transition: background-color var(--im-duration) var(--im-ease);
-}
-
-button.wb-stat:hover {
-  background: var(--im-bg-hover);
-}
-
-.wb-stat__value {
-  flex: none;
-  font-size: var(--im-font-20);
-  font-weight: var(--im-weight-bold);
-  line-height: 22px;
-}
-
-.wb-stat__label {
-  min-width: 0;
-  overflow: hidden;
-  color: var(--im-text-tertiary);
-  font-size: 11.5px;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-/* --- Agent 卡片 --- */
-.wb-agent {
-  padding: 16px;
-  border-radius: var(--im-radius-lg);
-  background: linear-gradient(135deg, #1d4ed8 0%, #2563eb 52%, #3b82f6 100%);
-  box-shadow: 0 8px 20px -10px rgba(37, 99, 235, 0.5);
-  color: #ffffff;
-}
-
-.wb-agent__top {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-}
-
-.wb-agent__logo {
-  display: grid;
-  width: 46px;
-  height: 46px;
-  flex: none;
-  place-items: center;
-  border: 1px solid rgba(255, 255, 255, 0.22);
-  border-radius: 13px;
-  background: rgba(255, 255, 255, 0.18);
-}
-
-.wb-agent__text {
-  min-width: 0;
-  flex: 1;
-}
-
-.wb-agent__title {
-  font-size: 17px;
-  font-weight: var(--im-weight-bold);
-  line-height: 22px;
-  letter-spacing: 0.2px;
-}
-
-.wb-agent__sub {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  margin-top: 3px;
-  color: rgba(255, 255, 255, 0.86);
-  font-size: var(--im-font-12);
-  line-height: 17px;
-}
-
-.wb-agent__dot {
-  width: 6px;
-  height: 6px;
-  flex: none;
-  border-radius: 50%;
-  background: #fca5a5;
-}
-
-.wb-agent__dot.is-ok {
-  background: #86efac;
-}
-
-.wb-agent__dot.is-loading {
-  background: #fde68a;
-  animation: wb-agent-pulse 1s ease-in-out infinite;
-}
-
-@keyframes wb-agent-pulse {
-  50% {
-    opacity: 0.35;
-  }
-}
-
-.wb-agent__enter {
-  height: 34px;
-  flex: none;
-  padding: 0 14px;
-  border-radius: 10px;
-  background: #ffffff;
-  color: var(--im-accent);
-  font-size: var(--im-font-13);
-  font-weight: var(--im-weight-bold);
-  transition: opacity var(--im-duration) var(--im-ease);
-}
-
-.wb-agent__enter:hover {
-  opacity: 0.9;
-}
-
-.wb-agent__links {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 8px;
-  margin-top: 14px;
-}
-
-.wb-agent__link {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 5px;
-  padding: 8px;
-  border: 1px solid rgba(255, 255, 255, 0.16);
-  border-radius: 10px;
-  background: rgba(255, 255, 255, 0.14);
-  color: #ffffff;
-  font-size: 12px;
-  font-weight: var(--im-weight-semibold);
-  transition: background-color var(--im-duration) var(--im-ease);
-}
-
-.wb-agent__link:hover {
-  background: rgba(255, 255, 255, 0.22);
-}
-
-.wb-agent__link span {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.wb-agent__sessions {
-  margin-top: 14px;
-  padding: 8px 12px 6px;
-  border: 1px solid rgba(255, 255, 255, 0.14);
-  border-radius: 12px;
-  background: rgba(255, 255, 255, 0.12);
-}
-
-.wb-agent__sessions-label {
-  margin-bottom: 2px;
-  color: rgba(255, 255, 255, 0.78);
-  font-size: 10.5px;
-  font-weight: var(--im-weight-semibold);
-}
-
-.wb-agent__session {
-  display: flex;
-  width: 100%;
-  align-items: center;
-  gap: 6px;
-  padding: 5px 0;
-  color: #ffffff;
-  text-align: left;
-}
-
-.wb-agent__session:hover .wb-agent__session-title {
-  text-decoration: underline;
-}
-
-.wb-agent__session-title {
-  min-width: 0;
-  flex: 1;
-  font-size: var(--im-font-12);
-}
-
-.wb-agent__session-time {
-  flex: none;
-  color: rgba(255, 255, 255, 0.72);
-  font-size: 10.5px;
-}
-
-/* --- 区块通用 --- */
-.wb-section {
+/* --- 每日内容分区 --- */
+.daily-section {
   display: flex;
   flex-direction: column;
   gap: 8px;
 }
 
-.wb-section__head {
+.daily-section__head {
   display: flex;
+  min-height: 26px;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  min-height: 26px;
   padding: 0 4px;
 }
 
-.wb-section__title {
+.daily-section__title {
+  display: flex;
+  align-items: center;
+  gap: 6px;
   color: var(--im-text-secondary);
   font-size: var(--im-font-13);
   font-weight: var(--im-weight-semibold);
 }
 
-.wb-section > .wb-section__title {
+.daily-section > .wb-section__title {
   padding: 0 4px;
 }
 
-.wb-section__actions {
+.daily-section__icon {
+  display: grid;
+  width: 22px;
+  height: 22px;
+  place-items: center;
+  border-radius: 7px;
+}
+
+.daily-section__icon--todo {
+  background: #0d948814;
+  color: #0d9488;
+}
+
+.daily-section__icon--event {
+  background: #dc262614;
+  color: #dc2626;
+}
+
+.daily-section__icon--meeting {
+  background: #7c3aed14;
+  color: #7c3aed;
+}
+
+.daily-section__icon--summary {
+  background: #2563eb14;
+  color: #2563eb;
+}
+
+.daily-section__count {
+  padding: 0 6px;
+  border-radius: var(--im-radius-full);
+  background: var(--im-bg-hover);
+  color: var(--im-text-tertiary);
+  font-size: 11px;
+  font-weight: var(--im-weight-medium);
+  line-height: 17px;
+}
+
+.daily-section__actions {
   display: flex;
   align-items: center;
   gap: 2px;
@@ -1442,8 +1003,8 @@ button.wb-stat:hover {
 
 .wb-icon-action {
   display: grid;
-  width: 28px;
-  height: 28px;
+  width: 26px;
+  height: 26px;
   place-items: center;
   border-radius: var(--im-radius-sm);
   color: var(--im-text-tertiary);
@@ -1508,12 +1069,368 @@ button.wb-stat:hover {
   }
 }
 
+/* 今日待办 */
+.todo-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  border-top: 1px solid var(--im-border-weak);
+  transition: background-color var(--im-duration) var(--im-ease);
+}
+
+.todo-row:first-child {
+  border-top: 0;
+}
+
+.todo-row:hover {
+  background: var(--im-accent-soft);
+}
+
+.todo-check {
+  display: grid;
+  width: 22px;
+  height: 22px;
+  flex: none;
+  place-items: center;
+  border: 1.5px solid var(--im-gray-300);
+  border-radius: 7px;
+  background: var(--im-bg-surface);
+  color: transparent;
+  transition:
+    border-color var(--im-duration) var(--im-ease),
+    background-color var(--im-duration) var(--im-ease);
+}
+
+.todo-check:hover:not(:disabled) {
+  border-color: var(--im-accent);
+  background: var(--im-accent-soft);
+  color: var(--im-accent);
+}
+
+.todo-check:disabled {
+  cursor: progress;
+  opacity: 0.6;
+}
+
+.todo-check__spinner {
+  width: 12px;
+  height: 12px;
+  border: 2px solid var(--im-accent-border);
+  border-top-color: var(--im-accent);
+  border-radius: 50%;
+  animation: wb-spin 0.8s linear infinite;
+}
+
+.todo-main {
+  display: flex;
+  min-width: 0;
+  flex: 1;
+  flex-direction: column;
+  gap: 3px;
+  text-align: left;
+}
+
+.todo-title-row {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 6px;
+}
+
+.todo-text {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--im-text);
+  font-size: var(--im-font-14);
+  font-weight: var(--im-weight-medium);
+  line-height: 20px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.todo-tag {
+  flex: none;
+  padding: 0 5px;
+  border-radius: 5px;
+  background: var(--im-bg-subtle);
+  color: var(--im-text-tertiary);
+  font-size: 10px;
+  font-weight: var(--im-weight-medium);
+  line-height: 16px;
+}
+
+.todo-tag--high {
+  background: var(--im-danger-soft);
+  color: var(--im-danger);
+}
+
+.todo-sub {
+  color: var(--im-text-tertiary);
+  font-size: 11.5px;
+  line-height: 16px;
+}
+
+/* 通用行 */
+.daily-row {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  border-top: 1px solid var(--im-border-weak);
+  background: transparent;
+  text-align: left;
+  transition: background-color var(--im-duration) var(--im-ease);
+}
+
+.daily-row:first-child {
+  border-top: 0;
+}
+
+.daily-row:hover {
+  background: var(--im-accent-soft);
+}
+
+.daily-row__icon {
+  display: grid;
+  width: 34px;
+  height: 34px;
+  flex: none;
+  place-items: center;
+  border-radius: var(--im-radius-sm);
+}
+
+.daily-row__icon.is-mention {
+  background: #2563eb14;
+  color: #2563eb;
+}
+
+.daily-row__icon.is-announcement {
+  background: #d9770614;
+  color: #d97706;
+}
+
+.daily-row__icon.is-missed_call {
+  background: #dc262614;
+  color: #dc2626;
+}
+
+.daily-row__main {
+  display: flex;
+  min-width: 0;
+  flex: 1;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.daily-row__title {
+  color: var(--im-text);
+  font-size: var(--im-font-14);
+  font-weight: var(--im-weight-medium);
+  line-height: 20px;
+}
+
+.daily-row__sub {
+  color: var(--im-text-tertiary);
+  font-size: 12px;
+  line-height: 17px;
+}
+
+.daily-row__meta {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 6px;
+  color: var(--im-text-quaternary);
+  font-size: 11px;
+  line-height: 16px;
+}
+
+.daily-row__type {
+  flex: none;
+  padding: 0 5px;
+  border-radius: 5px;
+  background: var(--im-bg-subtle);
+  color: var(--im-text-tertiary);
+  font-weight: var(--im-weight-medium);
+}
+
+.daily-row__reason {
+  min-width: 0;
+  flex: 0 1 auto;
+  color: var(--im-text-tertiary);
+}
+
+.daily-row__time {
+  flex: none;
+  margin-left: auto;
+}
+
+.daily-row__arrow {
+  flex: none;
+  color: var(--im-text-quaternary);
+}
+
+/* 会议与日程 */
+.meeting-row {
+  display: flex;
+  width: 100%;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 11px 12px;
+  border-top: 1px solid var(--im-border-weak);
+  background: transparent;
+  text-align: left;
+  transition: background-color var(--im-duration) var(--im-ease);
+}
+
+.meeting-row:first-child {
+  border-top: 0;
+}
+
+.meeting-row:hover {
+  background: var(--im-accent-soft);
+}
+
+.meeting-row.is-ended {
+  opacity: 0.72;
+}
+
+.meeting-row__time {
+  display: flex;
+  width: 88px;
+  flex: none;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 3px;
+  padding-top: 1px;
+}
+
+.meeting-row__time strong {
+  color: var(--im-text);
+  font-size: var(--im-font-13);
+  font-weight: var(--im-weight-semibold);
+  white-space: nowrap;
+}
+
+.meeting-row__status {
+  padding: 0 5px;
+  border-radius: 5px;
+  font-size: 10px;
+  line-height: 15px;
+}
+
+.meeting-row__status.is-upcoming {
+  background: var(--im-accent-soft);
+  color: var(--im-accent);
+}
+
+.meeting-row__status.is-ongoing {
+  background: var(--im-success-soft);
+  color: var(--im-success);
+}
+
+.meeting-row__status.is-ended {
+  background: var(--im-bg-subtle);
+  color: var(--im-text-quaternary);
+}
+
+.meeting-row__bar {
+  width: 3px;
+  align-self: stretch;
+  flex: none;
+  border-radius: 2px;
+  background: var(--im-accent);
+}
+
+.meeting-row.is-ongoing .meeting-row__bar {
+  background: var(--im-success);
+}
+
+.meeting-row.is-ended .meeting-row__bar {
+  background: var(--im-gray-300);
+}
+
+.meeting-row__source {
+  margin-left: 4px;
+  padding: 0 5px;
+  border-radius: 5px;
+  background: var(--im-bg-subtle);
+  color: var(--im-text-tertiary);
+  font-size: 10px;
+  font-weight: var(--im-weight-regular);
+  vertical-align: 1px;
+}
+
+/* 今日总结 */
+.summary-card {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px 16px;
+  border: 1px solid var(--im-border-weak);
+  border-radius: var(--im-radius-lg);
+  background: var(--im-bg-surface);
+}
+
+.summary-card__text {
+  color: var(--im-text);
+  font-size: var(--im-font-14);
+  line-height: 23px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.summary-card__suggestions {
+  padding-top: 9px;
+  border-top: 1px dashed var(--im-border);
+}
+
+.summary-card__label {
+  margin-bottom: 5px;
+  color: var(--im-text-tertiary);
+  font-size: 11.5px;
+  font-weight: var(--im-weight-semibold);
+}
+
+.summary-card__list {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.summary-card__list li {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  color: var(--im-text-secondary);
+  font-size: var(--im-font-13);
+  line-height: 19px;
+}
+
+.summary-card__dot {
+  width: 4px;
+  height: 4px;
+  flex: none;
+  margin-top: 8px;
+  border-radius: 50%;
+  background: var(--im-accent);
+}
+
+.summary-card__foot {
+  color: var(--im-text-quaternary);
+  font-size: 11px;
+  line-height: 16px;
+}
+
+/* 平台入口行 */
 .wb-row {
   display: flex;
   width: 100%;
   align-items: center;
   gap: 10px;
-  padding: 10px 12px 10px 12px;
+  padding: 10px 12px;
   border-top: 1px solid var(--im-border-weak);
   background: transparent;
   text-align: left;
@@ -1524,18 +1441,8 @@ button.wb-stat:hover {
   border-top: 0;
 }
 
-.wb-row:hover:not(:disabled) {
+.wb-row:hover {
   background: var(--im-accent-soft);
-}
-
-.wb-row:disabled {
-  opacity: 0.65;
-  cursor: progress;
-}
-
-.wb-row--compact {
-  padding-top: 8px;
-  padding-bottom: 8px;
 }
 
 .wb-row__icon {
@@ -1548,52 +1455,6 @@ button.wb-stat:hover {
   font-size: 15px;
 }
 
-.wb-row__icon--note {
-  background: var(--im-accent-soft);
-}
-
-.wb-row__icon--schedule {
-  background: #7c3aed14;
-  color: #7c3aed;
-}
-
-.wb-row__icon--drive {
-  background: #0284c714;
-  color: #0284c7;
-}
-
-.wb-row__item-icon {
-  display: grid;
-  width: 26px;
-  height: 26px;
-  flex: none;
-  place-items: center;
-  border-radius: 7px;
-}
-
-.wb-row__item-icon.is-folder {
-  background: var(--im-warning-soft);
-  color: var(--im-warning);
-}
-
-.wb-row__item-icon.is-file {
-  background: var(--im-accent-soft);
-  color: var(--im-accent);
-}
-
-.wb-row__avatar {
-  display: grid;
-  width: 36px;
-  height: 36px;
-  flex: none;
-  place-items: center;
-  border-radius: 50%;
-  background: var(--im-accent-soft);
-  color: var(--im-accent);
-  font-size: var(--im-font-14);
-  font-weight: var(--im-weight-semibold);
-}
-
 .wb-row__main {
   display: flex;
   min-width: 0;
@@ -1603,9 +1464,6 @@ button.wb-stat:hover {
 }
 
 .wb-row__title {
-  display: flex;
-  align-items: center;
-  gap: 5px;
   color: var(--im-text);
   font-size: var(--im-font-14);
   font-weight: var(--im-weight-medium);
@@ -1618,29 +1476,12 @@ button.wb-stat:hover {
   line-height: 16px;
 }
 
-.wb-row__meta {
-  flex: none;
-  color: var(--im-text-quaternary);
-  font-size: 11px;
-}
-
 .wb-row__arrow {
   flex: none;
   color: var(--im-text-quaternary);
 }
 
-.wb-row__ai-tag {
-  flex: none;
-  padding: 0 5px;
-  border-radius: 5px;
-  background: var(--im-accent-soft);
-  color: var(--im-accent);
-  font-size: 10px;
-  font-weight: var(--im-weight-semibold);
-  line-height: 16px;
-}
-
-/* --- 常用工具宫格 --- */
+/* 常用工具宫格 */
 .wb-tools {
   display: grid;
   grid-template-columns: repeat(6, minmax(0, 1fr));
@@ -1697,7 +1538,7 @@ button.wb-stat:hover {
   line-height: 16px;
 }
 
-/* --- 群选择器 --- */
+/* 群选择器 */
 .wb-picker {
   position: fixed;
   inset: 0;
@@ -1803,21 +1644,16 @@ button.wb-stat:hover {
   }
 
   .workbench__inner {
-    gap: 16px;
-  }
-
-  .wb-overview,
-  .wb-agent {
-    padding: 14px;
-  }
-
-  .wb-agent__enter {
-    padding: 0 12px;
+    gap: 14px;
   }
 
   .wb-tools {
     grid-template-columns: repeat(4, minmax(0, 1fr));
     padding: 10px 4px 6px;
+  }
+
+  .meeting-row__time {
+    width: 78px;
   }
 
   .wb-picker {

@@ -7,6 +7,7 @@ import 'package:http_parser/http_parser.dart';
 import 'package:uuid/uuid.dart';
 
 import 'config.dart';
+import 'daily_models.dart';
 import 'http_client.dart';
 import 'models.dart';
 import 'note_models.dart';
@@ -1056,6 +1057,46 @@ class ApiClient {
     final data = await _request('POST', '/api/agent/chat', body: body);
     if (data is! Map) throw const ApiException(500, '零号员工对话响应格式有误');
     return Map<String, dynamic>.from(data);
+  }
+
+  /// 工作台 AI 助手同步提问：服务端等待 Agent 完成后返回最终回答（非流式）。
+  Future<DailyAskResult> askAgent(
+    String message, {
+    String? sessionId,
+  }) async {
+    final body = <String, dynamic>{'message': message};
+    if (sessionId != null && sessionId.isNotEmpty) body['session_id'] = sessionId;
+    final data = await _request(
+      'POST',
+      '/api/agent/ask',
+      body: body,
+      timeout: const Duration(minutes: 3),
+    );
+    if (data is! Map) throw const ApiException(500, 'AI 助手响应格式有误');
+    return DailyAskResult(
+      sessionId: data['session_id'] is String ? data['session_id'] as String : '',
+      content: data['content'] is String ? data['content'] as String : '',
+    );
+  }
+
+  // ------------------------------------------------------------------ //
+  //  AI 每日工作台
+  // ------------------------------------------------------------------ //
+
+  Future<DailyBrief> getDailyBrief({bool refresh = false}) async {
+    final data = refresh
+        ? await _request(
+            'POST',
+            '/api/daily/refresh',
+            timeout: const Duration(minutes: 3),
+          )
+        : await _request(
+            'GET',
+            '/api/daily/today',
+            timeout: const Duration(minutes: 3),
+          );
+    if (data is! Map) throw const ApiException(500, '每日工作内容响应格式有误');
+    return DailyBrief.fromJson(Map<String, dynamic>.from(data));
   }
 
   // ------------------------------------------------------------------ //

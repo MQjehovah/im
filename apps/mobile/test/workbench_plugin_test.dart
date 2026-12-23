@@ -22,19 +22,10 @@ void main() {
       final ctx = WorkbenchContext(app: app, registry: registry);
 
       final plugins = registry.visiblePlugins(ctx);
+      // 新工作台首屏：AI 每日工作台置顶，其余每日内容后延，工具与平台入口收到底部
       expect(
         plugins.map((p) => p.id).toList(),
-        containsAll([
-          'core.overview',
-          'core.agent',
-          'core.quick_tools',
-          'core.notes',
-          'core.schedule',
-          'core.drive',
-          'core.assistants',
-          'core.todos',
-          'core.platform_links',
-        ]),
+        ['core.daily', 'core.quick_tools', 'core.platform_links'],
       );
       // 插件按 order 升序渲染
       final orders = plugins.map((p) => p.order).toList();

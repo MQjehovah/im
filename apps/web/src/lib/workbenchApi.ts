@@ -169,6 +169,23 @@ export const agentApi = {
     return listFrom(raw, 'sessions')
       .map(parseAgentSession)
       .filter((item) => item.id !== '')
+  },
+
+  /** 工作台 AI 助手同步提问：服务端聚合 Agent 流式回答后返回 */
+  async ask(
+    message: string,
+    sessionId?: string | null
+  ): Promise<{ sessionId: string; content: string }> {
+    const body: Record<string, unknown> = { message }
+    if (sessionId !== undefined && sessionId !== null && sessionId !== '') {
+      body.session_id = sessionId
+    }
+    const raw = await api.post<unknown>('/api/agent/ask', body)
+    const record = isRecord(raw) ? raw : {}
+    return {
+      sessionId: typeof record.session_id === 'string' ? record.session_id : '',
+      content: typeof record.content === 'string' ? record.content : ''
+    }
   }
 }
 
