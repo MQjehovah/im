@@ -164,7 +164,9 @@ const envSchema = z.object({
   IM_DAILY_AI_API_KEY: z.preprocess(emptyToUndefined, z.string().min(1).optional()),
   IM_DAILY_AI_MODEL: z.preprocess(emptyToUndefined, z.string().min(1).optional()),
   // 服务端调用 SSO token 端点地址（缺省为 SSO_ISSUER + /token）
-  IM_SSO_TOKEN_URL: z.preprocess(emptyToUndefined, z.string().min(1).optional())
+  IM_SSO_TOKEN_URL: z.preprocess(emptyToUndefined, z.string().min(1).optional()),
+  // 接受外部系统以 SSO access_token 调用 IM 工作台工具接口时的受众（默认 im）
+  IM_SSO_AUDIENCE: z.preprocess(emptyToUndefined, z.string().min(1).default('im'))
 })
 
 /** 应用运行期配置：只承载解析后的值，不建立任何连接。 */
@@ -174,6 +176,8 @@ export interface Config {
   ssoIssuer: string
   ssoClientId: string
   ssoRedirectUri: string
+  /** 对外工具接口接受的 SSO access_token 受众 */
+  ssoAudience: string
   scimBaseUrl: string
   scimToken: string
   /**
@@ -427,6 +431,7 @@ export function loadConfig(env: NodeJS.ProcessEnv): Config {
     ssoIssuer: values.SSO_ISSUER,
     ssoClientId: values.SSO_CLIENT_ID,
     ssoRedirectUri: values.SSO_REDIRECT_URI,
+    ssoAudience: values.IM_SSO_AUDIENCE,
     scimBaseUrl: values.SSO_SCIM_BASE ?? values.SSO_ISSUER,
     scimToken: values.SSO_SCIM_TOKEN,
     sessionSecret: values.SESSION_SECRET,

@@ -69,6 +69,8 @@ import { registerBotAdminRoutes } from './admin/bots.routes.ts'
 import { registerAdminOverviewRoutes } from './admin/overview.routes.ts'
 import { registerInboundRoutes } from './inbound/routes.ts'
 import { registerAgentToolRoutes } from './agent/routes.ts'
+import { registerWorkspaceToolRoutes } from './workspace/routes.ts'
+import type { SsoBearerClaims } from './auth/ssoBearer.ts'
 import { createCallRtcDeps, createDefaultRtcRegistry, type CallRtcDeps } from './calls/provider.ts'
 import { callRoutes } from './calls/routes.ts'
 import { sweepExpiredRingingCalls, type CallDeps } from './calls/service.ts'
@@ -151,6 +153,8 @@ export interface BuildAppOptions {
   rtc?: CallRtcDeps
   /** 后端插件访问上游（RAG/Agent/SSO token）的 fetch 实现；测试可注入替身（绝不触网） */
   upstreamFetch?: typeof fetch
+  /** 工作台工具接口的 SSO access_token 校验器；测试可注入替身 */
+  verifySsoToken?: (token: string) => Promise<SsoBearerClaims | null>
 }
 
 /**
@@ -606,6 +610,13 @@ export function buildApp(opts: BuildAppOptions = {}): FastifyInstance {
 
   // 机器人只读工具接口：App Key 鉴权 + 绑定机器人，只访问机器人所在会话
   registerAgentToolRoutes(app, { repos: resolvedRepos })
+
+  // 工作台用户态只读工具接口：SSO access_token(aud=im) 鉴权，按当前用户权限隔离
+  registerWorkspaceToolRoutes(app, {
+    repos: resolvedRepos,
+    config,
+    ...(opts.verifySsoToken === undefined ? {} : { verifySsoToken: opts.verifySsoToken })
+  })
 
   /**
    * 外部智能体机器人：把 mention 事件异步投递到 bot.webhookUrl。
