@@ -159,6 +159,9 @@ const envSchema = z.object({
   // 后端插件上游地址（默认走公网同域名；容器内可访问）
   IM_RAG_BASE_URL: z.preprocess(emptyToUndefined, z.string().min(1).optional()),
   IM_AGENT_BASE_URL: z.preprocess(emptyToUndefined, z.string().min(1).optional()),
+  // Market 能力平台基地址与零号员工 Agent 名称（IM 工作台 AI 问答由此进入 Market 运行时）
+  IM_MARKET_BASE_URL: z.preprocess(emptyToUndefined, z.string().min(1).optional()),
+  IM_MARKET_AGENT: z.preprocess(emptyToUndefined, z.string().min(1).default('zero-employee')),
   // 每日工作台 AI 分析：直连平台模型网关（OpenAI 兼容），不占用用户 Agent worker
   IM_DAILY_AI_BASE_URL: z.preprocess(emptyToUndefined, z.string().min(1).optional()),
   IM_DAILY_AI_API_KEY: z.preprocess(emptyToUndefined, z.string().min(1).optional()),
@@ -239,6 +242,10 @@ export interface Config {
   ragBaseUrl: string
   /** 后端插件访问零号员工 Agent 的基地址（默认 https://ai.xzrobot.com/agent） */
   agentBaseUrl: string
+  /** Market 能力平台基地址（默认 https://ai.xzrobot.com/market） */
+  marketBaseUrl: string
+  /** Market 中零号员工 Agent 能力名 */
+  marketAgent: string
   /** 每日工作台 AI 直连平台模型网关（OpenAI 兼容）；apiKey 为空时自动使用规则版简报 */
   dailyAi: DailyAiConfig
   /** 服务端调用 SSO /token 的地址（缺省 SSO_ISSUER + /token） */
@@ -464,6 +471,8 @@ export function loadConfig(env: NodeJS.ProcessEnv): Config {
     imPlugins: parsePluginIds(values.IM_PLUGINS),
     ragBaseUrl: trimTrailingSlash(values.IM_RAG_BASE_URL ?? 'https://ai.xzrobot.com/rag'),
     agentBaseUrl: trimTrailingSlash(values.IM_AGENT_BASE_URL ?? 'https://ai.xzrobot.com/agent'),
+    marketBaseUrl: trimTrailingSlash(values.IM_MARKET_BASE_URL ?? 'https://ai.xzrobot.com/market'),
+    marketAgent: values.IM_MARKET_AGENT,
     dailyAi: {
       baseUrl: trimTrailingSlash(
         values.IM_DAILY_AI_BASE_URL ?? 'https://ai.xzrobot.com/gateway/api/v1'

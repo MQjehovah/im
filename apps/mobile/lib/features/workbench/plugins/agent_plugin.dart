@@ -188,7 +188,7 @@ class _AgentSectionState extends State<_AgentSection> {
               ),
               const SizedBox(width: 8),
               FilledButton(
-                onPressed: () => ctx.openPlatform('/agent/'),
+                onPressed: () => ctx.openPlatform('/market/'),
                 style: FilledButton.styleFrom(
                   backgroundColor: Colors.white,
                   foregroundColor: AppColors.accent,
@@ -213,7 +213,7 @@ class _AgentSectionState extends State<_AgentSection> {
                 child: _QuickLink(
                   icon: Icons.chat_bubble_outline_rounded,
                   label: '智能对话',
-                  onTap: () => ctx.openPlatform('/agent/'),
+                  onTap: () => ctx.openPlatform('/market/'),
                 ),
               ),
               const SizedBox(width: 8),
@@ -256,7 +256,7 @@ class _AgentSectionState extends State<_AgentSection> {
                   ),
                   for (var i = 0; i < _sessions.length && i < 2; i++)
                     InkWell(
-                      onTap: () => ctx.openPlatform('/agent/'),
+                      onTap: () => ctx.openPlatform('/market/'),
                       child: Padding(
                         padding: const EdgeInsets.symmetric(vertical: 5),
                         child: Row(

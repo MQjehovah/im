@@ -11,8 +11,10 @@ import type { ObjectStore } from '../storage/s3.ts'
 export const UPSTREAM_AUDIENCE = {
   /** RAG 知识库/笔记接受的 SSO 受众 */
   rag: 'gateway',
-  /** 零号员工 Agent 接受的 SSO 受众 */
-  agent: 'agent'
+  /** 旧零号员工 Agent 接受的 SSO 受众（兼容遗留接口） */
+  agent: 'agent',
+  /** Market 能力平台接受的 SSO 受众（零号员工运行时/会话） */
+  market: 'market'
 } as const
 
 export interface ImPluginContext {

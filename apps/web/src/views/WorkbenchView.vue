@@ -246,7 +246,7 @@ const quickTools = computed<QuickTool[]>(() => [
     icon: 'sparkles',
     color: '#2563EB',
     tint: '#2563EB14',
-    run: () => openPlatform('/agent/')
+    run: () => openPlatform('/market/')
   },
   {
     id: 'tools.create_meeting',
@@ -323,7 +323,7 @@ const platformLinks: readonly PlatformLink[] = [
     id: 'platform.agent',
     title: 'Agent',
     subtitle: '7×24 在线 AI 同事 · 对话与工作流',
-    path: '/agent/',
+    path: '/market/',
     icon: 'sparkles',
     color: '#7C3AED',
     tint: '#7C3AED14'

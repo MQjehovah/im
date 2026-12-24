@@ -70,6 +70,7 @@ class _DailyWorkbenchSectionState extends State<_DailyWorkbenchSection> {
   String? _completingTodoId;
 
   bool _asking = false;
+  String? _conversationId;
   final List<_ChatEntry> _messages = [];
 
   @override
@@ -122,18 +123,20 @@ class _DailyWorkbenchSectionState extends State<_DailyWorkbenchSection> {
     });
     _scrollChatToBottom();
     try {
-      final content = await widget.ctx.app.api.askDailyAssistant(
+      final result = await widget.ctx.app.api.askDailyAssistant(
         text,
         history: history,
+        sessionId: _conversationId,
       );
       if (!mounted) return;
       setState(() {
+        if (result.sessionId.isNotEmpty) _conversationId = result.sessionId;
         _messages.add(
           _ChatEntry(
             role: 'assistant',
-            content: content.trim().isEmpty
+            content: result.content.trim().isEmpty
                 ? 'AI 没有返回内容，请换个说法再试。'
-                : content,
+                : result.content,
           ),
         );
       });
@@ -239,7 +242,7 @@ class _DailyWorkbenchSectionState extends State<_DailyWorkbenchSection> {
   }
 
   void _openFullAgent() {
-    widget.ctx.openPlatform('/agent/');
+    widget.ctx.openPlatform('/market/');
   }
 
   String _greeting() {
@@ -577,6 +580,7 @@ class _DailyWorkbenchSectionState extends State<_DailyWorkbenchSection> {
                     : () {
                         setState(() {
                           _messages.clear();
+                          _conversationId = null;
                         });
                       },
                 child: const Padding(

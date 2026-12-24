@@ -9,7 +9,7 @@ import {
   type DailyChatMessage
 } from '../../lib/daily.ts'
 import { formatMessageTime } from '../../lib/messageTime.ts'
-import { dailyApi } from '../../lib/dailyApi.ts'
+import { dailyApi, resetAiConversation } from '../../lib/dailyApi.ts'
 
 /**
  * 工作台置顶 AI 助手：
@@ -97,11 +97,12 @@ async function ask(rawText?: string): Promise<void> {
 }
 
 function openFullAgent(): void {
-  window.open('/agent/', '_blank', 'noopener,noreferrer')
+  window.open('/market/', '_blank', 'noopener,noreferrer')
 }
 
 function clearChat(): void {
   messages.value = []
+  resetAiConversation()
 }
 
 function onInputKeydown(event: KeyboardEvent): void {

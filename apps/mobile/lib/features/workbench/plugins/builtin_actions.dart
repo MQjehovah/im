@@ -92,7 +92,7 @@ class AgentToolAction extends WorkbenchActionPlugin {
 
   @override
   Future<void> onTap(BuildContext context, WorkbenchContext ctx) async {
-    await ctx.openPlatform('/agent/');
+    await ctx.openPlatform('/market/');
   }
 }
 
@@ -298,7 +298,7 @@ class AgentAction extends _PlatformLinkAction {
   @override
   String get subtitle => '7×24 在线 AI 同事 · 对话与工作流';
   @override
-  String get path => '/agent/';
+  String get path => '/market/';
   @override
   IconData get icon => Icons.auto_awesome_outlined;
   @override

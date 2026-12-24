@@ -170,7 +170,7 @@ test('笔记与零号员工插件：服务端代换下游令牌并封装上游�
   const pluginList = await app.inject({ method: 'GET', url: '/api/plugins' })
   assert.deepEqual(
     pluginList.json().plugins.map((plugin: { id: string }) => plugin.id).sort(),
-    ['agent', 'calendar', 'daily', 'drive', 'notes']
+    ['agent', 'ai', 'calendar', 'daily', 'drive', 'notes']
   )
 
   const notesAuth = await app.inject({
